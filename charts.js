@@ -88,19 +88,99 @@ function moistLapse(tk, p) {                   // saturated-adiabatic dT/dp (K/h
   return ((Rd * tk + Lv * rs) / p) / (cp + Lv * Lv * rs * 0.622 / (Rd * tk * tk));
 }
 
+/* ---- column helpers shared by the hover readout and the side panels */
+const M2FT = 3.28084;
+function interpZ(prof, key, z) {                       // interpolate a profile field at a height (m MSL), linear in z; null outside the column
+  const Z = prof.z, V = prof[key], n = Z.length;
+  if (z < Z[0] || z > Z[n - 1]) return null;
+  for (let k = 0; k < n - 1; k++) if (Z[k] <= z && Z[k + 1] >= z) { const f = Z[k + 1] > Z[k] ? (z - Z[k]) / (Z[k + 1] - Z[k]) : 0; return V[k] + f * (V[k + 1] - V[k]); }
+  return null;
+}
+function dgzInfo(prof) {                               // where the -12 to -18 C layer sits (heights AGL, pressures) or null
+  const z0 = prof.z[0], top = prof.z[prof.z.length - 1] - z0, step = 50;
+  let lo = null, hi = null;
+  for (let a = 0; a <= top; a += step) {
+    const t = interpZ(prof, "t", z0 + a);
+    if (t != null && t <= -12 && t >= -18) { if (lo == null) lo = a; hi = a; }
+  }
+  if (lo == null) return null;
+  const pAt = a => { const z = z0 + a; for (let k = 0; k < prof.p.length - 1; k++) if (prof.z[k] <= z && prof.z[k + 1] >= z) { const f = (z - prof.z[k]) / Math.max(1, prof.z[k + 1] - prof.z[k]); return Math.exp(Math.log(prof.p[k]) + f * (Math.log(prof.p[k + 1]) - Math.log(prof.p[k]))); } return null; };
+  return { zb: lo, zt: hi, depth: hi - lo + step, pb: pAt(lo), pt: pAt(hi) };
+}
+function lapseAt(prof, p) {                            // local lapse rate (C/km) from the levels around p; null at the column edges
+  const P = prof.p, n = P.length;
+  for (let k = 0; k < n - 1; k++) if (P[k] >= p && P[k + 1] <= p) {
+    const dz = (prof.z[k + 1] - prof.z[k]) / 1000;
+    return dz > 0.01 ? (prof.t[k] - prof.t[k + 1]) / dz : null;
+  }
+  return null;
+}
+
+function dgzStats(prof) {                              // conditions inside the snow growth zone, sampled every 50 m
+  const dg = dgzInfo(prof); if (!dg) return null;
+  const z0 = prof.z[0]; let n = 0, sT = 0, sRH = 0, sOm = 0, nOm = 0, sat = 0;
+  for (let a = dg.zb; a <= dg.zt; a += 50) {
+    const t = interpZ(prof, "t", z0 + a), rh = interpZ(prof, "rh", z0 + a), om = interpZ(prof, "om", z0 + a);
+    if (t == null || rh == null) continue;
+    n++; sT += t; sRH += rh; if (rh >= 90) sat++;
+    if (om != null) { sOm += om; nOm++; }
+  }
+  if (!n) return null;
+  return Object.assign(dg, { t: sT / n, rh: sRH / n, sat: Math.round(100 * sat / n), om: nOm ? sOm / nOm : null });
+}
+function dgzStatus(d) {                                // plain-language read of the zone
+  if (!d) return "No snow growth zone: no layer between −12 and −18 °C in this column.";
+  const deep = d.depth >= 800, moist = d.sat >= 70, lift = d.om != null && d.om <= -10;
+  if (moist && deep && lift) return "Excellent: deep, nearly saturated, with strong rising air. Large dendrites and heavy snow.";
+  if (moist && (deep || lift)) return "Good: saturated with " + (lift ? "rising air" : "a deep layer") + ". Efficient snow growth.";
+  if (moist) return "Fair: saturated but " + (d.depth < 800 ? "shallow" : "weak lift") + ". Moderate growth.";
+  if (d.sat >= 30) return "Marginal: only partly saturated. Crystals grow slowly and may sublimate.";
+  return "Poor: mostly dry in the zone. Little snow growth.";
+}
+
+/* Frontogenesis profile: bars by level. levels: hPa (high to low pressure); vals: K per 100 km per 3 h (null below ground). Fixed 4:3. */
+function drawFronto(container, levels, vals, opts) {
+  container.querySelectorAll("svg").forEach(s => s.remove());
+  const VW = 320, VH = 240, L = 44, R = 12, T = 8, B = 34, W = VW - L - R, H = VH - T - B;
+  const svg = svgEl("svg", { viewBox: `0 0 ${VW} ${VH}`, class: "chart fgp", role: "img", "aria-label": "Frontogenesis by pressure level" }, container);
+  const ink = cssVar("--ink"), grid = cssVar("--grid");
+  svgEl("rect", { x: 0, y: 0, width: VW, height: VH, fill: cssVar("--plot") }, svg);
+  const mx = Math.max(6, ...vals.filter(v => v != null).map(Math.abs)) * 1.1, x = v => L + W * (v + mx) / (2 * mx);
+  const yl = p => T + H * (Math.log(p) - Math.log(levels[levels.length - 1] - 25)) / (Math.log(levels[0] + 25) - Math.log(levels[levels.length - 1] - 25));
+  const step = mx > 20 ? 10 : mx > 10 ? 5 : 2;
+  for (let v = -Math.floor(mx / step) * step; v <= mx; v += step) {
+    svgEl("line", { x1: x(v), x2: x(v), y1: T, y2: T + H, stroke: v === 0 ? ink : grid, "stroke-width": v === 0 ? 1.1 : 0.7 }, svg);
+    svgEl("text", { x: x(v), y: T + H + 13, class: "ax", "text-anchor": "middle" }, svg, v);
+  }
+  [[3, "3"], [8, "8"]].forEach(([v]) => { if (v < mx) svgEl("line", { x1: x(v), x2: x(v), y1: T, y2: T + H, stroke: cssVar("--fg"), "stroke-width": 0.8, "stroke-dasharray": "3 3", opacity: 0.6 }, svg); });
+  const bh = Math.max(7, H / levels.length * 0.62);
+  levels.forEach((p, k) => {
+    const v = vals[k], y = yl(p);
+    svgEl("text", { x: L - 6, y: y + 4, class: "ax", "text-anchor": "end" }, svg, p);
+    if (v == null) { if (k === 0 || vals[k - 1] != null) svgEl("text", { x: x(0) + 6, y: y + 4, class: "ax", style: "opacity:.6" }, svg, "below ground"); return; }
+    const a = x(0), b = x(v);
+    svgEl("rect", { x: Math.min(a, b), y: y - bh / 2, width: Math.max(1, Math.abs(b - a)), height: bh, rx: 2, fill: v >= 0 ? cssVar("--fg") : cssVar("--mute"), opacity: v >= 0 ? 0.92 : 0.55 }, svg);
+    if (Math.abs(v) >= 1) svgEl("text", { x: v >= 0 ? Math.min(b + 4, VW - 22) : Math.max(b - 4, L + 12), y: y + 4, class: "ax", "text-anchor": v >= 0 ? "start" : "end", style: `fill:${ink}` }, svg, (v > 0 ? "+" : "") + Math.round(v));
+  });
+  if (opts && opts.dgz) {                                           // shade the snow growth zone on the pressure axis
+    const y1 = yl(Math.max(levels[0] + 25, opts.dgz.pb)), y2 = yl(Math.min(levels[levels.length - 1] - 25, opts.dgz.pt));
+    svgEl("rect", { x: L, y: Math.min(y1, y2), width: W, height: Math.abs(y2 - y1), fill: cssVar("--dgz"), opacity: 0.16 }, svg);
+  }
+  svgEl("text", { x: L + W / 2, y: VH - 4, class: "ax", "text-anchor": "middle" }, svg, "K per 100 km per 3 h");
+}
+
 /* series: [{label, color, prof, dash:{t,td,tw}, widthT}]  mode: "single" uses the classic red/green/blue colours, "compare" the model colours. */
 function drawSkewT(container, series, opts) {
   container.querySelectorAll("svg").forEach(s => s.remove());
-  // Size the plot to the space it has: the full container width, with a height that fits the screen. Wider plots show a wider temperature range.
-  const cw = container.clientWidth || (container.parentElement && container.parentElement.clientWidth) || 900;
-  const hmax = Math.max(460, Math.min(680, (window.innerHeight || 800) - 330));
-  SK.W = Math.max(200, cw - SK.L - SK.R);
-  SK.H = cw < 700 ? Math.round(clamp(SK.W * 1.5, 340, hmax)) : hmax;
-  SK.sx = clamp(SK.W / 62, 3.5, 20);
-  SK.tRange = SK.W / SK.sx; SK.tMin = -40;
-  SK.skew = clamp(0.88 * SK.sx / 8.4, 0.5, 1.15);
+  // Standard format: a SQUARE plot (45-degree-style isotherms), sized to the screen height and the room beside the side panels. Never stretched.
+  const avail = (container.closest(".sharp") || container.parentElement || container).clientWidth || 900;
+  const narrow = avail < 900, hmax = clamp((window.innerHeight || 800) - 430, 420, 680);
+  SK.L = narrow ? 36 : 44; SK.R = narrow ? 76 : 100;
+  SK.W = SK.H = Math.max(220, narrow ? Math.min(avail - SK.L - SK.R, 640) : Math.min(hmax, Math.round(avail * 0.6) - SK.L - SK.R));
+  SK.tMin = -35; SK.tRange = 62; SK.sx = SK.W / SK.tRange; SK.skew = 0.88;
   const svg = svgEl("svg", { viewBox: `0 0 ${SK.L + SK.W + SK.R} ${SK.T + SK.H + SK.B}`, class: "chart skewt", role: "img",
     "aria-label": "Skew-T log-P sounding" }, container);
+  svg.style.width = narrow ? "100%" : (SK.L + SK.W + SK.R) + "px";
   const ink = cssVar("--ink"), grid = cssVar("--grid"), mute = cssVar("--mute");
   const clip = svgEl("clipPath", { id: "skclip" }, svg);
   svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H }, clip);
@@ -180,15 +260,17 @@ function drawSkewT(container, series, opts) {
   const lab = (t, p, txt, color, anchor = "middle") => svgEl("text", { x: skX(t, p), y: skY(p), class: "ax", fill: color, "text-anchor": anchor }, svg, txt);
   lab(0, 306, "0 °C", cssVar("--freeze"));
   // key levels (freezing level, wet-bulb zero): dashed line across the plot with a haloed label on the right edge
+  let lastLy = -99;
   (opts.marks || []).forEach(m => {
     if (m.p == null || m.p < SK.pTop || m.p > SK.pBot) return;
     svgEl("line", { x1: SK.L, x2: SK.L + SK.W, y1: skY(m.p), y2: skY(m.p), stroke: m.color, "stroke-width": 1.3, "stroke-dasharray": "7 4" }, svg);
-    svgEl("text", { x: SK.L + SK.W - 5, y: skY(m.p) - 4, "text-anchor": "end", class: "axb", style: `fill:${m.color};stroke:${cssVar("--plot")};stroke-width:3px;paint-order:stroke`, "stroke-linejoin": "round" }, svg, m.label);
+    let ly = skY(m.p) - 4; if (Math.abs(ly - lastLy) < 14) ly = lastLy + 14; lastLy = ly;     // keep neighbouring labels apart
+    svgEl("text", { x: SK.L + SK.W - 5, y: ly, "text-anchor": "end", class: "axb", style: `fill:${m.color};stroke:${cssVar("--plot")};stroke-width:3px;paint-order:stroke`, "stroke-linejoin": "round" }, svg, m.label);
   });
 
   // right side: saturation bar, wind barbs, labelled levels
-  const bx = SK.L + SK.W + 10, wx = SK.L + SK.W + 62;
-  svgEl("text", { x: bx + 4, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, "Sat");
+  const bx = SK.L + SK.W + 10, wx = SK.L + SK.W + SK.R - 38;
+  svgEl("text", { x: bx + 4, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, SK.R < 90 ? "" : "Sat");
   if (prim) {
     const P = prim.prof.p, R = prim.prof.rh;
     for (let k = 0; k < P.length - 1; k++) {
@@ -203,7 +285,7 @@ function drawSkewT(container, series, opts) {
     });
     const su = prim.prof.u[0], sv = prim.prof.v[0];
     barb(svg, wx, skY(ps), windSpd(su, sv), windDir(su, sv), ink, 24);
-    svgEl("text", { x: wx, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, "Wind (kt)");
+    svgEl("text", { x: wx, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, SK.R < 90 ? "kt" : "Wind (kt)");
   }
 
   // hover: crosshair + readout
@@ -216,17 +298,34 @@ function drawSkewT(container, series, opts) {
     const r = svg.getBoundingClientRect(), sc = (SK.L + SK.W + SK.R) / r.width;
     const y = (ev.clientY - r.top) * sc, p = skP(clamp(y, SK.T, SK.T + SK.H));
     hl.setAttribute("visibility", "visible"); hline.setAttribute("y1", skY(p)); hline.setAttribute("y2", skY(p));
-    let html = `<b>${Math.round(p)} hPa</b>`;
+    const P0 = series[0].prof, zP = interpP(P0, "z", p), aglP = zP == null ? null : zP - P0.z[0];
+    let html = `<b>${Math.round(p)} hPa</b>` + (aglP == null ? "" : ` · ${Math.round(aglP * M2FT).toLocaleString("en-US")} ft AGL`);
     series.forEach((s, n) => {
       const t = interpP(s.prof, "t", p), td = interpP(s.prof, "td", p);
       if (t == null) { dots[n].setAttribute("visibility", "hidden"); return; }
       dots[n].setAttribute("visibility", "visible"); dots[n].setAttribute("cx", skX(t, p)); dots[n].setAttribute("cy", skY(p));
       dots[n].setAttribute("fill", compare ? s.color : cssVar("--t"));
-      const tw = interpP(s.prof, "tw", p), rh = interpP(s.prof, "rh", p), om = interpP(s.prof, "om", p), z = interpP(s.prof, "z", p), [u, v] = uv2(s.prof, p);
-      const agl = z - s.prof.z[0];
+      const tw = interpP(s.prof, "tw", p), rh = interpP(s.prof, "rh", p), om = interpP(s.prof, "om", p), [u, v] = uv2(s.prof, p);
       html += `<div class="trow">${compare ? `<span class="sw" style="background:${s.color}"></span><b>${s.label}</b> ` : ""}` +
-        `T ${opts.T(t)} · Td ${opts.T(td)} · Tw ${opts.T(tw)}<br>RH ${fmt(rh)}% · ω ${fmt(om)} µb/s · ${fmt(agl)} m AGL<br>Wind ${fmt(windDir(u, v))}° at ${fmt(windSpd(u, v))} kt</div>`;
+        `T ${opts.T(t)} · Td ${opts.T(td)} · Tw ${opts.T(tw)}<br>RH ${fmt(rh)}% · ${om == null ? "" : "ω " + fmt(om) + " µb/s (" + (om < -2 ? "rising" : om > 2 ? "sinking" : "steady") + ")"}<br>Wind ${fmt(windDir(u, v))}° at ${fmt(windSpd(u, v))} kt</div>`;
     });
+    // what this level means for winter weather, from the primary profile
+    const t0 = interpP(P0, "t", p), tw0 = interpP(P0, "tw", p), lr = lapseAt(P0, p), dg = dgzInfo(P0);
+    if (t0 != null) {
+      const rows = [];
+      rows.push(`<span class="k">Layer:</span> ${t0 > 0 ? (tw0 > 0 ? "above freezing, wet bulb above 0 °C (snow melts)" : "air above freezing, wet bulb at or below 0 °C") : "below freezing (ice and snow survive)"}`);
+      if (lr != null) rows.push(`<span class="k">Lapse rate:</span> ${lr.toFixed(1)} °C/km ${lr > 9.8 ? "(absolutely unstable)" : lr > 6.5 ? "(steeper than a moist adiabat: conditionally unstable)" : lr < 2 ? "(very stable, possibly inversion)" : "(stable)"}`);
+      if (dg && aglP != null) {
+        const inside = aglP >= dg.zb - 25 && aglP <= dg.zt + 25;
+        rows.push(`<span class="k">Snow growth zone:</span> ${inside ? "you are inside it" : aglP < dg.zb ? Math.round((dg.zb - aglP) * M2FT).toLocaleString("en-US") + " ft below it" : Math.round((aglP - dg.zt) * M2FT).toLocaleString("en-US") + " ft above it"}`);
+      }
+      html += `<div class="trow detail">${rows.join("<br>")}</div>`;
+    }
+    const ds = dgzStats(P0);
+    html += `<div class="trow detail"><b>Snow growth zone (−12 to −18 °C)</b><br>` + (ds
+      ? `${Math.round(ds.zb * M2FT).toLocaleString("en-US")}–${Math.round(ds.zt * M2FT).toLocaleString("en-US")} ft AGL, ${Math.round(ds.depth * M2FT).toLocaleString("en-US")} ft deep<br>` +
+        `Mean RH ${Math.round(ds.rh)}% · ${ds.sat}% of the zone at 90%+ · ω ${ds.om == null ? "–" : Math.round(ds.om)} µb/s<br><i>${dgzStatus(ds)}</i>`
+      : `<i>${dgzStatus(null)}</i>`) + `</div>`;
     tip.show(html, ev);
   };
   hit.addEventListener("mousemove", move);
@@ -269,7 +368,7 @@ function drawHodograph(container, prof, opts) {
 }
 
 /* ================================================================================================ TIME-HEIGHT */
-const TH = { L: 48, R: 64, T: 14, B: 48, pTop: 400, pBot: 1020, H: 420 };
+const TH = { L: 48, R: 64, T: 14, B: 48, pTop: 400, pBot: 1020, H: 438 };
 
 function contourSegments(grid, xs, ys, level) {      // marching squares on grid[i][k] (null = missing)
   const segs = [];
@@ -295,7 +394,7 @@ function contourSegments(grid, xs, ys, level) {      // marching squares on grid
 /* profs: array of profile objects (one per time), times: array of Date, sel: selected index. */
 function drawTimeHeight(container, profs, times, sel, opts) {
   container.querySelectorAll("svg").forEach(s => s.remove());
-  const N = profs.length, W = Math.max(560, Math.min(1000, N * 24));
+  const N = profs.length, W = 1000 - TH.L - TH.R;            // fixed 1000 x 500 (2:1) whatever the number of hours
   const VW = TH.L + W + TH.R, VH = TH.T + TH.H + TH.B;
   const svg = svgEl("svg", { viewBox: `0 0 ${VW} ${VH}`, class: "chart th", role: "img", "aria-label": "Time-height cross section" }, container);
   const ink = cssVar("--ink"), grid = cssVar("--grid");
@@ -414,7 +513,7 @@ function drawTimeHeight(container, profs, times, sel, opts) {
 /* panels: [{title, height, kind, ...}] — each panel draws against a shared time axis. Callbacks give values for the hover readout. */
 function drawMeteogram(container, times, panels, sel, opts) {
   container.querySelectorAll("svg").forEach(s => s.remove());
-  const N = times.length, L = 52, R = 76, W = Math.max(560, Math.min(1000, N * 24)), pad = 26;
+  const N = times.length, L = 52, R = 76, W = 1000 - L - R, pad = 26;          // fixed 1000-wide, same as the time-height section
   let H = 6; panels.forEach(p => { H += p.height + pad; }); H += 38;
   const VW = L + W + R;
   const svg = svgEl("svg", { viewBox: `0 0 ${VW} ${H}`, class: "chart mg", role: "img", "aria-label": "Meteogram" }, container);

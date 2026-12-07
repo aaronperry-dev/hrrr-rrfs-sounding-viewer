@@ -27,7 +27,7 @@ import analysis as an
 import fetch as fx
 from grid import Lambert
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 3
 
 
 def iso(dt: datetime) -> str:
@@ -210,7 +210,7 @@ def main(argv=None):
         index_stations.append(dict(id=st["id"], name=st["name"], lat=st["lat"], lon=st["lon"], grid_lat=doc["grid_lat"], grid_lon=doc["grid_lon"], elev=doc["elev"]))
     index = dict(
         version=FORMAT_VERSION, generated=iso(datetime.now(timezone.utc)), default=("KIZG" if any(s["id"] == "KIZG" for s in stations) else stations[0]["id"]),
-        signature=sig, stations=index_stations, weights=list(an.BLEND_WEIGHTS), levels=fx.LEVELS, times=[iso(t) for t in times],
+        signature=sig, stations=index_stations, weights=list(an.BLEND_WEIGHTS), levels=fx.LEVELS, fg_levels=fx.FG_LEVELS, fg_km=2 * fx.FG_K * 3, times=[iso(t) for t in times],
         models={m: dict(label=fx.MODELS[m]["label"], runs=runs[m]) for m in models}, failed=failed,
     )
     (out / "index.json").write_text(json.dumps(index, separators=(",", ":")))

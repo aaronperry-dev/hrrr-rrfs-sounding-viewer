@@ -50,7 +50,9 @@ def make_frame(kinds_tsfc):
     z = np.zeros(n, np.float32)
     sfc = dict(t2=tsf, d2=tsf - 0.3, u10=z + 3, v10=z + 3, gust=z + 8, ps=z + 1000.0, zs=z + 100.0, mslp=z + 1010.0, refc=z + 25.0,
                csnow=z, cicep=z, cfrzr=z, crain=z, apcp1=z + 2.5)
-    return dict(T=T, RH=RH, U=np.full_like(T, 5.0), V=np.full_like(T, 5.0), OM=np.full_like(T, -10.0), sfc=sfc)
+    nfg = len(fx.FG_LEVELS)
+    fg = dict(T=np.full((nfg, 4, n), 270.0, np.float32), U=np.full((nfg, 4, n), 5.0, np.float32), V=np.full((nfg, 4, n), 5.0, np.float32))
+    return dict(T=T, RH=RH, U=np.full_like(T, 5.0), V=np.full_like(T, 5.0), OM=np.full_like(T, -10.0), sfc=sfc, fg=fg)
 
 
 # ------------------------------------------------------------------------------------------------ grid
@@ -199,3 +201,28 @@ def test_snow_squall_parameter():
     assert run(-3.0, 8.0, 95.0, 2.0)["ssp"][0] < hot["ssp"][0] / 4          # light wind
     assert run(-3.0, 8.0, 50.0, 15.0)["ssp"][0] == 0.0                      # dry low levels: the RH term is floored at zero
     assert run(-3.0, 2.0, 95.0, 15.0)["ssp"][0] < 1.0                       # stable column (theta-e increases with height)
+
+
+def test_frontogenesis_analytic_and_masks():
+    base = 2.0 * fx.FG_K * 3000.0                                          # baseline between the neighbour points
+    nl = len(fx.FG_LEVELS)
+    def field(dT_dx, du_dx, ps=1000.0):
+        T = np.full((nl, 4, 1), 270.0, np.float32)
+        U, V = np.zeros_like(T), np.zeros_like(T)
+        T[:, 1] += dT_dx * base / 2; T[:, 0] -= dT_dx * base / 2           # temperature rises toward +x
+        U[:, 1] += du_dx * base / 2; U[:, 0] -= du_dx * base / 2
+        return dict(T=T, U=U, V=V), np.array([ps])
+    fg, ps = field(2e-5, -1e-5)                                            # warm air to the east, flow converging in x: frontogenesis
+    f = diag.frontogenesis(fg, fx.FG_LEVELS, ps, base)
+    theta_x = 2e-5 * (1000.0 / 850.0) ** 0.2854
+    assert f[fx.FG_LEVELS.index(850), 0] == pytest.approx(theta_x * 1e-5 * 1.08e9, rel=1e-3)      # F = |theta_x| * (-u_x)
+    fg, ps = field(2e-5, +1e-5)                                            # diverging flow: frontolysis
+    assert diag.frontogenesis(fg, fx.FG_LEVELS, ps, base)[2, 0] < 0
+    fg, ps = field(0.0, -1e-5)                                             # no temperature gradient: nothing to sharpen
+    assert diag.frontogenesis(fg, fx.FG_LEVELS, ps, base)[2, 0] == 0.0
+    fg, ps = field(2e-5, -1e-5, ps=800.0)                                  # levels below the ground are NaN
+    f = diag.frontogenesis(fg, fx.FG_LEVELS, ps, base)
+    assert np.isnan(f[fx.FG_LEVELS.index(850), 0]) and np.isfinite(f[fx.FG_LEVELS.index(700), 0])
+    sc = an.analyze(make_frame([("snow", -5.0)]), np.zeros(1, np.float32))[1]
+    assert sc["fg"].shape == (nl, 1) and np.isfinite(sc["fg850"]).all()
+    assert len(an.series_to_json(sc, 0)["fg"]) == nl

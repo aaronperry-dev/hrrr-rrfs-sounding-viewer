@@ -20,6 +20,7 @@ Controls: station, model view (blend / compare all / HRRR / RRFS), **blend weigh
 * **Melt-layer checks**: warm-nose depth and maximum temperature, Stewart and King warm-layer wet bulb, cold-layer depth, wet-bulb zero (lowest and highest), warmest temperature above 1 km.
 * **Snow**: snow growth zone depth, saturation, mean RH and ω; Cobb-style, Kuchera and Wakefield 850–700 hPa thickness snow-to-liquid ratios; hourly and cumulative snow (liquid × ratio × snow share of the type diagnosis).
 * **Snow Squall Parameter** (Banacos et al. 2014; SPC/NWS): 0–2 km RH, θe change over 2 km and 0–2 km mean wind, with the three terms shown separately.
+* **Frontogenesis** (Petterssen two-dimensional kinematic form on potential temperature, K per 100 km per 3 h) at 925–600 hPa, computed from temperature and wind at four points around each station (about 30 km out each way, so differences span about 60 km, each point a 5 × 5 patch mean). The page shows it by level beside the Skew-T, as a chip when +3 or more (strong at +8) in cold, wet hours, in the diagnostics board, and as a meteogram panel at 850 and 700 hPa. The +3 and +8 cutoffs and the 850 hPa and up headline value are rules of thumb, not published thresholds.
 * **Column**: precipitable water, integrated vapor transport, 1000–850 and 850–700 hPa thickness, low-level jet, surface–850 hPa shear, θe 700–500 hPa, elevated CAPE (parcel lifted from the top of the inversion).
 * **Checklist** drawing on [Haby](https://www.theweatherprediction.com/habyhints/167/), [NOAA JetStream](https://www.noaa.gov/jetstream/upperair/skewt_samples), [Skew-T precipitation type diagnostics](https://wasatchweatherweenies.blogspot.com/2026/11/skew-t-precipitation-type-diagnostics.html), the [WPC winter weather slides](https://www.wpc.ncep.noaa.gov/research/snow2a/snow2a.pdf) and the [weather.us guidelines](https://blog.weather.us/guidelines-for-determining-winter-precip-types/).
 
@@ -67,5 +68,7 @@ pytest -q tests                                                          # offli
 * Precipitation-type percentages assume precipitation is falling. The page greys out dry hours (no model precipitation and under 10 dBZ).
 * The Cobb snow-to-liquid table values come from an earlier project and should be re-checked against the paper before relying on them for more than guidance. Elevated CAPE is an approximate parcel calculation.
 * The first hour of each run has no liquid-precipitation accumulation.
+* Frontogenesis is a kinematic estimate from differences over about 60 km on a 3 km grid. It is noisy where the temperature gradient is weak, and bands narrower than that are smoothed out.
+* Every chart has a fixed shape: the Skew-T plot area is square, the hodograph is 1:1, the frontogenesis profile 4:3, the time–height section 2:1, and the meteogram a fixed width with stacked panels.
 
 Data: NOAA HRRR and RRFS from the AWS Open Data buckets (`noaa-hrrr-bdp-pds`, `noaa-rrfs-ops-pds`). Data compiled and page created by Aaron Perry ([aaronperry-dev.github.io](https://aaronperry-dev.github.io)).

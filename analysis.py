@@ -10,7 +10,8 @@ import numpy as np
 
 import diag
 import thermo as th
-from fetch import LEVELS, MS_TO_KT
+from fetch import FG_K, FG_LEVELS, LEVELS, MS_TO_KT
+from grid import Lambert
 
 PTYPES = ("SN", "PL", "ZR", "RA")                 # snow, sleet (ice pellets), freezing rain, rain
 BLEND_WEIGHTS = (0, 25, 50, 75, 100)              # percent HRRR in each stored blend; 0 = RRFS alone, 100 = HRRR alone
@@ -35,6 +36,7 @@ def blend_frames(hrrr, rrfs, w_hrrr: float):
 
     fr = {k: mix(hrrr[k], rrfs[k]) for k in ("T", "RH", "U", "V", "OM")}
     fr["sfc"] = {k: mix(hrrr["sfc"][k], rrfs["sfc"][k]) for k in hrrr["sfc"]}
+    fr["fg"] = {k: mix(hrrr["fg"][k], rrfs["fg"][k]) for k in hrrr["fg"]}
     return fr
 
 
@@ -139,6 +141,13 @@ def analyze(frame: dict, qpf_in=None):
     shear_sfc_850 = np.hypot(u850, v850) * MS_TO_KT
 
     ivt = diag.ivt(p, t, rh, u, v)
+    fgen = diag.frontogenesis(frame["fg"], FG_LEVELS, ps[0], 2.0 * FG_K * Lambert.DX)              # (levels, stations)
+    top = np.array([p <= 850 for p in FG_LEVELS])[:, None]                # headline value: 850 hPa and up, clear of boundary-layer and terrain effects
+    fgm = np.where(np.isfinite(fgen) & top, fgen, -1e9)
+    fg_ok = (fgm > -1e8).any(axis=0)
+    fg_idx = np.argmax(fgm, axis=0)
+    fg_max = np.where(fg_ok, fgen[fg_idx, np.arange(nst)], np.nan)
+    fg_p = np.where(fg_ok, np.asarray(FG_LEVELS, np.float32)[fg_idx], np.nan)
     ssq = diag.snow_squall(prof, u, v, np.concatenate([np.ones_like(valid[:1]), valid]))
 
     wspd = np.hypot(sfc["u10"], sfc["v10"]) * MS_TO_KT
@@ -162,6 +171,7 @@ def analyze(frame: dict, qpf_in=None):
         cold_depth=f(cold_d), tmax_1km=f(tmax_1km), tw_max=f(tw_max), rule=rule_i[0], wbz_hi=f(wbz_hi),
         me_sfc=f(me["me_sfc"]), me_elev=f(me["me_elev"]), re_sfc=f(me["re_sfc"]), cape=f(cape), ivt=f(ivt), warm_tw=f(warm_tw), thk_1000_850=f(thk_1000_850),
         thetae_d=f(thetae_d), lapse75=f(lapse75), llj=f(llj), llj_agl=f(llj_agl), shear_sfc_850=f(shear_sfc_850),
+        fg850=f(fgen[FG_LEVELS.index(850)]), fg700=f(fgen[FG_LEVELS.index(700)]), fg_max=f(fg_max), fg_p=f(fg_p), fg=fgen,
         ssp=f(ssq["ssp"]), ssp_rh=f(ssq["ssp_rh"]), ssp_dte=f(ssq["ssp_dte"]), ssp_wind=f(ssq["ssp_wind"]),
     )
 
@@ -197,6 +207,7 @@ _ROUND = dict(
     slr_cobb=1, slr_kuch=1, slr_kakq=1, snow_cobb=2, snow_kuch=2, snow_10=2, pwat=2, thk_850_700=0, t925=1, t850=1, t700=1, t500=1,
     cold_depth=0, tmax_1km=1, tw_max=1, wbz_hi=0, me_sfc=1, me_elev=1, re_sfc=1, cape=0, ivt=0, warm_tw=1, thk_1000_850=1,
     thetae_d=1, lapse75=1, llj=0, llj_agl=0, shear_sfc_850=0, ssp=2, ssp_rh=0, ssp_dte=1, ssp_wind=1,
+    fg850=1, fg700=1, fg_max=1, fg_p=0,
 )
 PTYPE_LABEL = {i: n for i, n in enumerate(PTYPES)}
 
@@ -209,6 +220,7 @@ def _num(x, nd):
 
 def series_to_json(sc: dict, s: int) -> dict:
     out = {k: _num(sc[k][s], nd) for k, nd in _ROUND.items()}
+    out["fg"] = [_num(x, 1) for x in sc["fg"][:, s]]                      # frontogenesis by level (FG_LEVELS), K / 100 km / 3 h
     out["ptype"] = PTYPE_LABEL[int(sc["ptype"][s])]
     out["rule"] = PTYPE_LABEL[int(sc["rule"][s])]
     mp = int(sc["mptype"][s])

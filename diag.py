@@ -226,3 +226,30 @@ def snow_squall(prof, u, v, valid_full):
         out["ssp_rh"][s], out["ssp_dte"][s], out["ssp_wind"][s] = rh_m, dte, w_m
         out["ssp"][s] = max((rh_m - 60.0) / 15.0, 0.0) * max((4.0 - dte) / 4.0, 0.0) * max(w_m / 9.0, 0.0)
     return out
+
+
+# ----------------------------------------------------------------------------------------------------- frontogenesis
+FG_MIN_GRADIENT = 0.5e-5      # K/m (0.5 K per 100 km): weaker temperature gradients give meaningless frontogenesis
+
+
+def frontogenesis(fg, p_levels, ps, baseline_m):
+    """Petterssen two-dimensional kinematic frontogenesis of potential temperature, in K per 100 km per 3 h.
+
+        F = -(1/|grad theta|) * [ theta_x^2 u_x + theta_x theta_y (v_x + u_y) + theta_y^2 v_y ]
+
+    fg: dict of T (K), U, V (m/s, grid-relative), each (levels, 4, stations) at the west, east, south, north points; derivatives are centred
+    differences over baseline_m. Positive is frontogenesis (a tightening temperature gradient), the forcing behind narrow bands of heavier snow.
+    Levels below the ground are NaN. ps: surface pressure (hPa) per station.
+    """
+    p = np.asarray(p_levels, np.float64)[:, None]
+    T, U, V = (np.asarray(fg[k], np.float64) for k in ("T", "U", "V"))
+    theta = T * (1000.0 / p[:, :, None]) ** 0.2854
+    d = lambda a, lo, hi: (a[:, hi] - a[:, lo]) / baseline_m              # west=0, east=1, south=2, north=3
+    thx, thy = d(theta, 0, 1), d(theta, 2, 3)
+    ux, vx, uy, vy = d(U, 0, 1), d(V, 0, 1), d(U, 2, 3), d(V, 2, 3)
+    mag = np.hypot(thx, thy)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        f = -(thx * (ux * thx + vx * thy) + thy * (uy * thx + vy * thy)) / mag
+    f = np.where(mag < FG_MIN_GRADIENT, 0.0, f)
+    f = f * 1.0e5 * 10800.0                                                # K/m/s -> K / 100 km / 3 h
+    return np.where(p < np.asarray(ps, np.float64)[None, :] - 1.0, f, np.nan).astype(np.float32)

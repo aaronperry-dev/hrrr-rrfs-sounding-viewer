@@ -176,7 +176,7 @@ function flashFreeze(s, i) {                                         // wet grou
   return null;
 }
 
-function winterSignals(s, i) {
+function winterSignals(s, i, prof) {
   const out = [], w = wet(s, i), t2 = s.t2[i], tw = s.tw2[i], code = s.ptype[i];
   const add = (id, level, ic, title, val, html) => out.push({ id, level, ic, title, val, html });
   const depth = s.dgz_depth[i] || 0, sat = depth > 0 ? s.dgz_sat[i] / depth : 0, om = s.dgz_om[i];
@@ -224,6 +224,12 @@ function winterSignals(s, i) {
       tip("Elevated instability", "Unstable air above the cold surface layer can produce embedded convection: heavy bursts of snow, enhanced banding and sometimes thundersnow. In the Banacos snow squall study, the presence of even small CAPE best separated squalls from non-squalls.",
         `Elevated CAPE ${n1(s.cape[i], 0)} J/kg, θe 700 minus 500 hPa ${n1(s.thetae_d[i], 1)} K (positive is unstable), 700–500 hPa lapse rate ${n1(s.lapse75[i], 1)} °C/km.`,
         "CAPE of 50 J/kg or more, or a 700–500 hPa lapse rate of 7 °C/km or more with θe falling with height."));
+  const fgr = fgRead(s, i);
+  const fgRh = fgr && prof ? interpP(prof, "rh", fgr.p) : null;
+  if (w && fgr && fgr.v >= 3 && tw != null && tw <= 2 && fgRh != null && fgRh >= 80)
+    add("fg", fgr.v >= 8 ? "alert" : "watch", "≈", fgr.v >= 8 ? "Strong frontogenesis: banded snow" : "Frontogenesis: banding possible", `+${n1(fgr.v, 1)} at ${fgr.p} hPa`,
+      tip("Frontogenesis", "The temperature gradient is tightening, which forces rising air on the warm side of the front. That lift can focus a narrow band of heavier snow, often 10–50 miles wide, with lighter snow on either side.",
+        `Strongest frontogenesis +${n1(fgr.v, 1)} K per 100 km per 3 h at ${fgr.p} hPa (850 hPa ${n1(s.fg850[i], 1)}, 700 hPa ${n1(s.fg700[i], 1)}), where the air is ${Math.round(fgRh)}% relative humidity.`, "Shown only when the surface wet bulb is 2 °C or colder and the air at that level is at least 80% saturated. " + FG_RULE));
   const ff = flashFreeze(s, i);
   if (ff)
     add("ff", "alert", "⚠", "Flash freeze", `${T(ff.from)} → ${T(ff.to)} in ${ff.hrs} h`,
@@ -314,7 +320,48 @@ function renderWDiag(i, prof) {
     row("Surface–850 hPa shear", `${n1(s.shear_sfc_850[i], 0)} kt`, null) +
     row("T 925 / 850 / 700 hPa", [s.t925[i], s.t850[i], s.t700[i]].map(v => v == null ? "–" : T(v)).join(" / "), tip("Standard-level temperatures", "Air temperature at about 2,500, 5,000 and 10,000 ft.", null, "850 hPa at −10 °C or colder is typical of the fluffy-snow regime; above 0 °C means rain or melting.")) +
     row("Thickness 1000–850 / 850–700", `${n1(s.thk_1000_850[i], 0)} / ${n1(s.thk_850_700[i] == null ? null : s.thk_850_700[i] / 10, 0)} dm`, tip("Layer thickness", "Depth of the layer between two pressure levels; it grows with the mean temperature of the layer.", null, "Low values mean a cold layer; the Wakefield snow ratio uses 850–700 hPa thickness.")) + `</div>`;
-  $("wdiag").innerHTML = sec1 + sec2 + sec3 + sec4 + sec5;
+
+  const fgr = fgRead(s, i), dgs = dgzStats(prof), om = p => { const v = interpP(prof, "om", p); return v == null ? "–" : Math.round(v) + " µb/s"; };
+  const sec6 = `<div class="wsec"><h3>Frontogenesis and Banding</h3>` +
+    row("Strongest frontogenesis", fgr ? `+${n1(Math.max(fgr.v, 0), 1)} at ${fgr.p} hPa${fgr.v >= 3 ? "" : ""}` : "–", tip("Frontogenesis", "How fast the horizontal temperature gradient is tightening (Petterssen two-dimensional kinematic form on potential temperature). Positive means frontogenesis; the rising air that results can focus bands of heavy snow.", null, FG_RULE), fgr && fgr.v >= 3 ? "watch" : "") +
+    row("Frontogenesis 850 / 700 hPa", `${s.fg850[i] == null ? "–" : n1(s.fg850[i], 1)} / ${s.fg700[i] == null ? "–" : n1(s.fg700[i], 1)}`, tip("Standard-level frontogenesis", "850 hPa is about 5,000 ft and 700 hPa about 10,000 ft, the two levels forecasters check most often for banded snow.", null, "K per 100 km per 3 h. Negative is frontolysis: the gradient is weakening.")) +
+    row("Omega 850 / 700 hPa", `${om(850)} / ${om(700)}`, tip("Lift at the front", "Frontogenesis helps most when the rising air is also present in the model. Negative omega is rising air.", null, "−10 µb/s or stronger with frontogenesis supports banding.")) +
+    row("Forcing vs snow growth zone", !fgr ? "–" : !dgs ? "no snow growth zone" : (fgr.p >= dgs.pt - 25 && fgr.p <= dgs.pb + 25 ? "inside the zone" : fgr.p > dgs.pb ? "below the zone" : "above the zone"), tip("Where the lift is", "Lift inside or just below the −12 to −18 °C layer feeds the fastest crystal growth, so heavy snow bands usually sit there.", null, null)) +
+    `<div class="wnote">${fgText(fgr, dgs)}</div></div>`;
+  $("wdiag").innerHTML = sec1 + sec2 + sec3 + sec6 + sec4 + sec5;
+}
+
+
+/* ---- frontogenesis helpers */
+function fgRead(s, i) {                                              // strongest frontogenesis in the column this hour
+  const v = s.fg_max && s.fg_max[i];
+  return v == null ? null : { v, p: s.fg_p[i], lvl: v >= 8 ? "strong" : v >= 3 ? "moderate" : v >= 1 ? "weak" : "none" };
+}
+function fgText(r, dg) {
+  if (!r) return "Not available for this hour.";
+  const where = dg && r.p >= dg.pt - 25 && r.p <= dg.pb + 25 ? " The strongest forcing sits inside the snow growth zone, the best place for it to make heavy snow." :
+    dg ? (r.p > dg.pb ? " The strongest forcing is below the snow growth zone." : " The strongest forcing is above the snow growth zone.") : "";
+  if (r.lvl === "none") return "No meaningful frontogenesis: the temperature gradient is not tightening in this column.";
+  if (r.lvl === "weak") return `Weak frontogenesis (+${n1(r.v, 1)} at ${r.p} hPa). Little banding is expected.${where}`;
+  if (r.lvl === "moderate") return `Moderate frontogenesis (+${n1(r.v, 1)} at ${r.p} hPa). A tightening temperature gradient forces rising air that can enhance snowfall rates if the layer is saturated.${where}`;
+  return `Strong frontogenesis (+${n1(r.v, 1)} at ${r.p} hPa). A narrow band of heavy snow is likely if the air is saturated and cold enough, often with a drier slot on either side.${where}`;
+}
+const FG_RULE = "These cutoffs are my rules of thumb, not official values: +3 or more is moderate, +8 or more strong. Units are K per 100 km per 3 h. The wind and temperature differences are taken over about 60 km on a 3 km model grid, so narrow bands can be smoothed out.";
+
+function renderSide(i, prof0, s) {
+  const ds = dgzStats(prof0), w = wet(s, i);
+  let h = `<div class="ptitle">Snow Growth Zone, ${ds ? "this sounding" : "none"}</div>`;
+  if (ds) {
+    h += `<div class="dgzbar" aria-hidden="true"><i style="width:${ds.sat}%"></i></div><div class="hint">${ds.sat}% of the zone at 90% RH or higher</div>` +
+      `<div class="dgzstat"><span ${tipAttr(tip("Snow growth zone height", "The layer between −12 and −18 °C, given as height above ground.", null, "Deep (about 2,600 ft or more) and saturated is best."))}>Layer</span><b>${Math.round(ds.zb * FT).toLocaleString("en-US")}–${Math.round(ds.zt * FT).toLocaleString("en-US")} ft AGL</b>` +
+      `<span>Depth</span><b>${Math.round(ds.depth * FT).toLocaleString("en-US")} ft</b><span>Mean temperature</span><b>${T(ds.t)}</b><span>Mean RH</span><b>${Math.round(ds.rh)}%</b>` +
+      `<span ${tipAttr(tip("Omega", "Vertical motion in pressure units. Negative is rising air, which is what makes snow.", null, "−10 µb/s or stronger is solid lift."))}>Mean omega</span><b>${ds.om == null ? "–" : Math.round(ds.om) + " µb/s"}</b></div>` +
+      `<div class="dgzread">${dgzStatus(ds)}${w ? "" : " <span class=\"hint\">(No precipitation this hour.)</span>"}</div>`;
+  } else h += `<div class="dgzread">${dgzStatus(null)}</div>`;
+  $("dgzpanel").innerHTML = h;
+  const lv = S.idx.fg_levels, vals = (s.fg && s.fg[i]) || lv.map(() => null), r = fgRead(s, i);
+  drawFronto($("fgchart"), lv, vals, { dgz: ds });
+  $("fgnote").innerHTML = fgText(r, ds) + ` <span class="hint" ${tipAttr(tip("Frontogenesis", "How fast the horizontal temperature gradient is tightening. Rising air on the warm side of a front, plus the air that sinks nearby, makes narrow bands of heavier snow.", `Bars show each level; the shaded band is the snow growth zone and dashed lines mark +3 and +8.`, FG_RULE))}>What is this?</span>`;
 }
 
 function renderSounding() {
@@ -325,9 +372,9 @@ function renderSounding() {
   if (fzl != null) marks.push({ p: pAtZ(prof0, fzl), label: `0 °C  ${ftk(fzl)} ft`, color: cssVar("--freeze") });
   if (ser.wbz[i] != null && wet(ser, i)) marks.push({ p: pAtZ(prof0, ser.wbz[i]), label: `Wet-bulb 0 °C  ${ftk(ser.wbz[i])} ft`, color: cssVar("--tw") });
   TIPS.length = 0;
-  const sigs = winterSignals(ser, i);
+  const sigs = winterSignals(ser, i, prof0);
   renderBanner(i, prof0); renderSignals(sigs); renderStrip(); renderWDiag(i, prof0);
-  $("hodopanel").hidden = !S.hodo; $("sharp").classList.toggle("withhodo", S.hodo);
+  $("hodopanel").hidden = !S.hodo; renderSide(i, prof0, ser);
   drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1), marks });
   $("skleg").innerHTML = compare
     ? series.map(s => `<span><i style="border-color:${s.color}"></i>${s.label}</span>`).join("") + `<span><i class="dash" style="border-color:var(--ink)"></i>Dew point</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone</span>`
@@ -498,6 +545,12 @@ function renderMeteogram() {
     panels.push({ title: compare ? `850 hPa Temperature (${S.units === "F" ? "°F" : "°C"})` : `925, 850 and 700 hPa Temperature (${S.units === "F" ? "°F" : "°C"})`, height: 100, min: lo, max: hi, ref: Tn(0), ticks: niceTicks(lo, hi).concat([Tn(0)]).filter((v, k, a) => a.indexOf(v) === k),
       draw: c => sets.forEach(s => { polyline(c.g, s.a.map((v, i) => [c.x(i), v == null ? null : c.yv(Tn(v))]), s.col, s.w); const k = lastIdx(s.a); if (k >= 0) lineLabel(c, c.x(k), c.yv(Tn(s.a[k])), s.n, s.col); }) }); }
 
+  // frontogenesis
+  { const sets = [{ n: "850", a: base.fg850, col: cssVar("--h2"), w: 2.2 }, { n: "700", a: base.fg700, col: cssVar("--fg"), w: 2.2 }];
+    const vals = sets.flatMap(s => s.a.filter(v => v != null)); const [lo, hi] = rng([vals, [0, 4]]);
+    panels.push({ title: "Frontogenesis at 850 and 700 hPa (K per 100 km per 3 h), Positive = Banding Potential", height: 90, min: lo, max: hi, ref: 0, ticks: niceTicks(lo, hi, 4).concat([0]).filter((v, k, a) => a.indexOf(v) === k),
+      draw: c => sets.forEach(s => { polyline(c.g, s.a.map((v, i) => [c.x(i), v == null ? null : c.yv(v)]), s.col, s.w); const k = lastIdx(s.a); if (k >= 0) lineLabel(c, c.x(k), c.yv(s.a[k]), s.n, s.col); }) }); }
+
   // snow growth zone
   { const mx = Math.max(300, ...base.dgz_depth.map(v => v || 0)) * 1.1;
     panels.push({ title: "Snow Growth Zone Depth (ft): Light = Total, Dark = Saturated", height: 80, min: 0, max: mx, ticks: niceTicks(0, mx * 3.28, 3).map(v => v / 3.28), tickLabel: v => Math.round(v * FT / 100) * 100,
@@ -510,7 +563,7 @@ function renderMeteogram() {
     let h = `<b>${fFull(times[i])}</b>`;
     if (compare) models.forEach(([n, s, col]) => { h += `<div class="trow"><span class="sw" style="background:${col}"></span><b>${n}</b> ${T(s.t2[i])} · ${s.wspd[i]} kt · snow ${n1(cumul(s, "snow_cobb")[i], 1)} in</div>`; });
     else h += `<div class="trow">T ${T(base.t2[i])} · Tw ${T(base.tw2[i])} · Td ${T(base.td2[i])}<br>Wind ${base.wdir[i]}° at ${base.wspd[i]} kt, gust ${base.gust[i] == null ? "–" : base.gust[i]}</div>`;
-    h += `<div class="trow">${wet(base, i) ? PT[base.ptype[i]] : "Dry"} · ${n1(base.qpf[i], 2)} in/h<br>Snow ${n1(base.snow_cobb[i], 2)} in/h (Cobb ${n1(base.slr_cobb[i], 0)}:1)<br>850 hPa ${T(base.t850[i])} · DGZ ${Math.round((base.dgz_depth[i] || 0) * FT)} ft</div>`;
+    h += `<div class="trow">${wet(base, i) ? PT[base.ptype[i]] : "Dry"} · ${n1(base.qpf[i], 2)} in/h<br>Snow ${n1(base.snow_cobb[i], 2)} in/h (Cobb ${n1(base.slr_cobb[i], 0)}:1)<br>850 hPa ${T(base.t850[i])} · DGZ ${Math.round((base.dgz_depth[i] || 0) * FT)} ft<br>Frontogenesis 850/700: ${base.fg850[i] == null ? "–" : n1(base.fg850[i], 1)} / ${base.fg700[i] == null ? "–" : n1(base.fg700[i], 1)}</div>`;
     return h;
   };
   drawMeteogram($("mg"), times, panels, S.i, { hour: fHour, day: fDay, tip: tipRows, onPick: i => { S.i = i; $("hour").value = i; S.tab = "sounding"; renderAll(); } });
