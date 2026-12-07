@@ -7,7 +7,7 @@
   --dgz: #6a4ce2; --dgzline: #6a4ce2; --omega: #f47230; --ground: #cfc9bf; --fg: #c0229f;
   --rh1: #cce3fd; --rh2: #84b9f3; --rh3: #338ced; --rh4: #1b64be; --rh5: #0e3d7e;
   --h1: #84b9f3; --h2: #338ced; --h3: #1b64be; --h4: #0e3d7e;
-  --sn: #6a4ce2; --pl: #f2a600; --zr: #ec4647; --ra: #008a17;
+  --sn: #2171b5; --pl: #e6550d; --zr: #ae017e; --ra: #238b45;
   --good: #008a17; --warn: #b87800; --bad: #d12f30;
 }
 /* Dark is the default, in the manner of SHARPPy: black plot, red temperature, green dew point, cyan wet bulb. */
@@ -20,7 +20,7 @@
     --dgz: #9887ef; --dgzline: #9887ef; --omega: #e76624; --ground: #3b3833; --fg: #f06bd2;
     --rh1: #0e3d7e; --rh2: #1757ac; --rh3: #257de0; --rh4: #519ced; --rh5: #9dc8f7;
     --h1: #1b64be; --h2: #338ced; --h3: #84b9f3; --h4: #cce3fd;
-    --sn: #9887ef; --pl: #d28e05; --zr: #e24d8b; --ra: #0aac23;
+    --sn: #4292c6; --pl: #fd8d3c; --zr: #dd3497; --ra: #41ab5d;
     --good: #0aac23; --warn: #d28e05; --bad: #eb6263;
 }
 * { box-sizing: border-box; }

@@ -527,7 +527,7 @@ function renderMeteogram() {
     panels.push({ title: "Precipitation Type (Strip) and Liquid Precipitation (in/h)", height: 96, min: 0, max: mq, ticks: niceTicks(0, mq, 3), unit: "",
       draw: c => { base.qpf.forEach((q, i) => { const isW = wet(base, i), code = base.ptype[i];
           if (isW) { svgEl("rect", { x: c.x(i) - c.cw / 2 + 1, y: c.t0 + 2, width: Math.max(1, c.cw - 2), height: 14, fill: `var(--${code.toLowerCase()})`, rx: 2 }, c.g);
-            if (c.cw >= 20) svgEl("text", { x: c.x(i), y: c.t0 + 12.5, "text-anchor": "middle", class: "ax", fill: code === "PL" ? "#191919" : "#fff", "font-weight": 700, "font-size": 9 }, c.g, code); }
+            if (c.cw >= 20) svgEl("text", { x: c.x(i), y: c.t0 + 12.5, "text-anchor": "middle", class: "ax", style: `fill:${code === "PL" ? "#191919" : "#fff"}`, "font-weight": 700, "font-size": 9 }, c.g, code); }
           const hgt = (q || 0) / mq * (c.h - 20);
           if (q > 0) svgEl("rect", { x: c.x(i) - c.cw / 2 + 1, y: c.t0 + c.h - hgt, width: Math.max(1, c.cw - 2), height: hgt, fill: isW ? `var(--${code.toLowerCase()})` : "var(--mute)", opacity: 0.85, rx: 1 }, c.g); }); } }); }
 
