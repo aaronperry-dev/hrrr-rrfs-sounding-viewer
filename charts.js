@@ -171,6 +171,12 @@ function drawSkewT(container, series, opts) {
   svgEl("text", { x: SK.L + SK.W / 2, y: SK.T + SK.H + 26, "text-anchor": "middle", class: "axt" }, svg, "Temperature (°C), pressure (hPa)");
   const lab = (t, p, txt, color, anchor = "middle") => svgEl("text", { x: skX(t, p), y: skY(p), class: "ax", fill: color, "text-anchor": anchor }, svg, txt);
   lab(0, 306, "0 °C", cssVar("--freeze"));
+  // key levels (freezing level, wet-bulb zero): dashed line across the plot with a haloed label on the right edge
+  (opts.marks || []).forEach(m => {
+    if (m.p == null || m.p < SK.pTop || m.p > SK.pBot) return;
+    svgEl("line", { x1: SK.L, x2: SK.L + SK.W, y1: skY(m.p), y2: skY(m.p), stroke: m.color, "stroke-width": 1.3, "stroke-dasharray": "7 4" }, svg);
+    svgEl("text", { x: SK.L + SK.W - 5, y: skY(m.p) - 4, "text-anchor": "end", class: "axb", style: `fill:${m.color};stroke:${cssVar("--plot")};stroke-width:3px;paint-order:stroke`, "stroke-linejoin": "round" }, svg, m.label);
+  });
 
   // right side: saturation bar, wind barbs, labelled levels
   const bx = SK.L + SK.W + 10, wx = SK.L + SK.W + 62;

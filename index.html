@@ -10,38 +10,41 @@
 </head>
 <body>
 <header class="top">
-  <div>
-    <h1>HRRR + RRFS Winter Sounding Blender</h1>
+  <div class="brand">
+    <h1>HRRR + RRFS Winter Sounding</h1>
     <p class="sub" id="runinfo">Loading model runs…</p>
   </div>
-  <div class="toprt"><a href="#about" class="link">Method Notes</a></div>
+  <div class="toprt">
+    <label class="ctl inline">Station <select id="station"></select></label>
+    <details class="opts">
+      <summary class="btn">Options</summary>
+      <div class="optbox">
+        <label class="ctl">Model View
+          <select id="view">
+            <option value="blend">Blend (HRRR + RRFS)</option>
+            <option value="compare">Compare HRRR, RRFS and Blend</option>
+            <option value="hrrr">HRRR Only</option>
+            <option value="rrfs">RRFS Only</option>
+          </select>
+        </label>
+        <label class="ctl blendctl">Blend Weight
+          <span class="blendrow"><span class="end rr">RRFS</span>
+            <input id="weight" type="range" min="0" max="4" step="1" value="2" aria-label="Blend weight, RRFS to HRRR">
+            <span class="end hr">HRRR</span></span>
+          <span class="wlabel" id="wlabel">50% HRRR · 50% RRFS</span>
+        </label>
+        <label class="ctl">Units
+          <select id="units"><option value="F">°F</option><option value="C">°C</option></select>
+        </label>
+        <label class="ctl">Time Zone
+          <select id="tz"><option value="local">Local</option><option value="UTC">UTC</option></select>
+        </label>
+        <button class="btn" id="theme" type="button">Switch to light mode</button>
+        <a href="#about" class="link">Method notes and references</a>
+      </div>
+    </details>
+  </div>
 </header>
-
-<section class="controls" aria-label="Controls">
-  <label class="ctl">Station
-    <select id="station"></select>
-  </label>
-  <label class="ctl">Model View
-    <select id="view">
-      <option value="blend">Blend (HRRR + RRFS)</option>
-      <option value="compare">Compare HRRR, RRFS and Blend</option>
-      <option value="hrrr">HRRR Only</option>
-      <option value="rrfs">RRFS Only</option>
-    </select>
-  </label>
-  <label class="ctl blendctl">Blend Weight
-    <span class="blendrow"><span class="end rr">RRFS</span>
-      <input id="weight" type="range" min="0" max="4" step="1" value="2" aria-label="Blend weight, RRFS to HRRR">
-      <span class="end hr">HRRR</span></span>
-    <span class="wlabel" id="wlabel">50% HRRR · 50% RRFS</span>
-  </label>
-  <label class="ctl">Units
-    <select id="units"><option value="F">°F</option><option value="C">°C</option></select>
-  </label>
-  <label class="ctl">Time Zone
-    <select id="tz"><option value="local">Local</option><option value="UTC">UTC</option></select>
-  </label>
-</section>
 
 <section class="timebar" aria-label="Forecast time">
   <button id="prev" class="btn" aria-label="Previous hour">◀</button>
@@ -60,20 +63,22 @@
 
 <main>
   <section id="tab-sounding" class="tabpane">
-    <div class="grid2">
-      <div class="card">
-        <div class="cardhead"><h2>Skew-T Log-P</h2><div class="legend" id="skleg"></div></div>
+    <div class="banner" id="banner"></div>
+    <div class="strip" id="strip"></div>
+    <div class="sharp">
+      <div class="skbox">
+        <div class="legend" id="skleg"></div>
         <div class="chartbox" id="skewt"></div>
       </div>
-      <div class="side">
-        <div class="card">
-          <div class="cardhead"><h2>Hodograph</h2></div>
-          <div class="chartbox hodobox" id="hodo"></div>
-        </div>
-        <div class="card" id="diag"></div>
+      <div class="rightcol">
+        <div class="panel"><div class="ptitle">Hodograph</div><div class="chartbox hodobox" id="hodo"></div></div>
+        <div class="panel" id="inset"></div>
       </div>
     </div>
-    <div class="card" id="checklist"></div>
+    <details class="more">
+      <summary>All diagnostics and checklist</summary>
+      <div class="moregrid"><div class="card" id="diag"></div><div class="card" id="checklist"></div></div>
+    </details>
   </section>
 
   <section id="tab-timeheight" class="tabpane" hidden>

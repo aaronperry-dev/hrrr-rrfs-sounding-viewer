@@ -87,10 +87,105 @@ function seriesFor(i) {                                           // profiles to
   return out;
 }
 
+/* ---- SHARPPy-style screen: one answer (surface type), the reason, the whole run at a glance, then the sounding itself */
+function pAtZ(prof, zAgl) {                                         // pressure at a height above the surface, interpolated in ln p
+  const z0 = prof.z[0], P = prof.p, Z = prof.z;
+  for (let k = 0; k < P.length - 1; k++) {
+    if (Z[k] - z0 <= zAgl && Z[k + 1] - z0 >= zAgl) {
+      const f = (zAgl - (Z[k] - z0)) / Math.max(1e-6, Z[k + 1] - Z[k]);
+      return Math.exp(Math.log(P[k]) + f * (Math.log(P[k + 1]) - Math.log(P[k])));
+    }
+  }
+  return null;
+}
+function freezingLevelAgl(prof) {                                   // height of the highest warm-to-cold 0 °C crossing, m AGL; null if none
+  const t = prof.t, z = prof.z;
+  for (let k = t.length - 2; k >= 0; k--) {
+    if (t[k] >= 0 && t[k + 1] < 0) return z[k] - z[0] + (z[k + 1] - z[k]) * t[k] / (t[k] - t[k + 1]);
+  }
+  return null;
+}
+const ftk = m => (Math.round(m * FT / 100) * 100).toLocaleString("en-US");
+
+function interpret(s, i, prof) {                                     // headline and up to three short reasons
+  const w = wet(s, i), t2 = s.t2[i], tw = s.tw2[i], code = s.ptype[i];
+  if (!w) return { head: "No precipitation in this hour", why: ["The model shows no echo or liquid here, so a precipitation type does not apply.", `Surface ${T(t2)}, wet bulb ${T(tw)}.`] };
+  const why = [], me = (s.me_sfc[i] || 0) + (s.me_elev[i] || 0), fz = freezingLevelAgl(prof);
+  why.push(`Surface ${T(t2)} with wet bulb ${T(tw)}${tw > 0 ? ": above freezing" : tw > -0.3 ? ": right at freezing" : ": below freezing"}.`);
+  if (code === "RA") {
+    if (s.wbz[i] == null) why.push("Wet bulb stays above 0 °C all the way up, so no snow can survive the fall.");
+    else if (t2 > 0) why.push(`Wet bulb is above 0 °C below ${ftk(s.wbz[i])} ft, so snow melts before it lands${me > 25.3 ? ` (melt energy ${n1(me, 0)} J/kg)` : ""}.`);
+    else why.push(s.nose_t[i] != null ? `A warm layer aloft (max ${T(s.nose_t[i], 1)}, ${ftk(s.nose_d[i])} ft deep) melts the snow and the surface is too warm to refreeze it.` : "Warm enough aloft to melt everything before it reaches the ground.");
+  } else if (code === "SN") {
+    if (s.f_sn[i] < 50) why.push(`Close call: snow ${s.f_sn[i]}%, sleet ${s.f_pl[i]}%, freezing rain ${s.f_zr[i]}%. A thin warm layer aloft (max ${T(s.nose_t[i], 1)}) could flip the type.`);
+    else why.push(s.nose_t[i] == null ? "No warm layer aloft: the whole column is at or below freezing." : `Only a weak warm layer aloft (max ${T(s.nose_t[i], 1)}), so snow mostly survives.`);
+    if (s.dgz_depth[i] > 0) why.push(`Snow growth zone ${ftk(s.dgz_depth[i])} ft deep and ${Math.round(100 * s.dgz_sat[i] / s.dgz_depth[i])}% saturated; about ${n1(s.slr_cobb[i], 0)}:1 snow-to-liquid.`);
+  } else if (code === "PL") {
+    why.push(`Snow melts in a warm layer aloft (max ${T(s.nose_t[i], 1)}, ${ftk(s.nose_d[i] || 0)} ft deep) then refreezes in the ${s.cold_depth[i] ? ftk(s.cold_depth[i]) + " ft" : "cold"} layer at the surface.`);
+  } else if (code === "ZR") {
+    why.push(`Snow melts in a warm layer aloft (max ${T(s.nose_t[i], 1)}) and the sub-freezing layer under it is too shallow${s.cold_depth[i] ? ` (${ftk(s.cold_depth[i])} ft)` : ""} to refreeze it.`);
+    why.push("Rain freezes on contact: ice on trees, wires and roads.");
+  }
+  if (why.length < 3 && fz != null && (s.wbz[i] == null || Math.abs(fz - s.wbz[i]) > 100)) why.push(`Freezing level ${ftk(fz)} ft above the ground.`);
+  return { head: { SN: "Snow", PL: "Sleet", ZR: "Freezing rain", RA: "Rain" }[code] + (s.f_sn[i] > 10 && code !== "SN" ? `, with ${s.f_sn[i]}% chance of snow` : ""), why: why.slice(0, 3) };
+}
+
+function renderBanner(i, prof) {
+  const s = cur().series, w = wet(s, i), code = w ? s.ptype[i] : "none", it = interpret(s, i, prof);
+  const types = new Set([s.ptype[i], s.rule[i]].concat(s.mptype[i] ? [s.mptype[i]] : []));
+  const agree = !w ? "" : types.size === 1 ? `<span class="agree ok">All 3 methods agree</span>` : `<span class="agree warn">Methods disagree: ${[...types].map(k => PT[k]).join(" / ")}</span>`;
+  $("banner").innerHTML = `<div class="bigtype ${code}"><div class="lab">Surface precip type</div><div class="val">${w ? PT[code].toUpperCase() : "NONE"}</div></div>` +
+    `<div class="why"><div class="head">${it.head}${agree}</div><ul>${it.why.map(x => `<li>${x}</li>`).join("")}</ul></div>`;
+}
+
+function renderStrip() {
+  const s = cur().series, N = S.times.length, times = dispTimes();
+  const runs = [];                                                  // consecutive wet hours with the same type
+  for (let k = 0; k < N; k++) {
+    if (!wet(s, k)) continue;
+    const last = runs[runs.length - 1];
+    if (last && last.end === k - 1 && last.code === s.ptype[k]) { last.end = k; last.q += s.qpf[k] || 0; last.sn += s.snow_cobb[k] || 0; }
+    else runs.push({ start: k, end: k, code: s.ptype[k], q: s.qpf[k] || 0, sn: s.snow_cobb[k] || 0 });
+  }
+  const span = r => { const a = times[r.start], b = new Date(times[r.end].getTime() + 3600000); return `${fDay(a)} ${fHour(a)}–${fHour(b)}`; };
+  const one = r => `<b>${PT[r.code]}</b> ${span(r)} (${r.code === "SN" ? n1(r.sn, 1) + " in snow" : n1(r.q, 2) + " in liquid"})`;
+  const sum = !runs.length ? "No precipitation in this forecast window." : runs.slice(0, 4).map(one).join("  ·  ") + (runs.length > 4 ? "  ·  …" : "");
+  $("strip").innerHTML = `<p class="stripsum">${sum}</p><div class="cells">` +
+    s.t2.map((_, k) => `<button class="${wet(s, k) ? s.ptype[k] : ""}${k === S.i ? " cur" : ""}" data-k="${k}" title="${fFull(times[k])}: ${wet(s, k) ? PT[s.ptype[k]] : "dry"}" aria-label="${fFull(times[k])}">${N <= 40 && wet(s, k) ? s.ptype[k] : ""}</button>`).join("") +
+    `</div><div class="ticks">${times.map((d, k) => `<span>${k % 3 === 0 ? (d.getHours() === 0 ? DOW[d.getDay()] + " " : "") + fHour(d) : ""}</span>`).join("")}</div>` +
+    `<div class="stripleg">${["SN", "PL", "ZR", "RA"].map(k => `<span><span class="sw" style="background:var(--${k.toLowerCase()})"></span>${PT[k]}</span>`).join("")}<span><span class="sw" style="background:#2a2e34"></span>Dry</span></div>`;
+  $("strip").querySelectorAll(".cells button").forEach(b => b.onclick = () => { stop(); setHour(+b.dataset.k); });
+}
+
+function renderInset(i, prof) {
+  const s = cur().series, w = wet(s, i), fr = [["sn", s.f_sn[i]], ["pl", s.f_pl[i]], ["zr", s.f_zr[i]], ["ra", s.f_ra[i]]];
+  const r = (a, b, hl) => `<div class="inrow${hl ? " hl" : ""}"><span>${a}</span><b>${b}</b></div>`;
+  const fz = freezingLevelAgl(prof), dgSat = s.dgz_depth[i] > 0 ? Math.round(100 * s.dgz_sat[i] / s.dgz_depth[i]) : null;
+  $("inset").innerHTML = `<div class="ptitle">Winter precip inset</div>` +
+    `<div class="pbar" style="opacity:${w ? 1 : .35}">${fr.map(([k, v]) => v > 0 ? `<i class="${k}" style="width:${v}%">${v >= 14 ? PT[k.toUpperCase()] + " " + v + "%" : ""}</i>` : "").join("")}</div>` +
+    `<div class="mono">` +
+    r("Sfc T / Td / Tw", `${T(s.t2[i])} / ${T(s.td2[i])} / ${T(s.tw2[i])}`) +
+    r("Freezing level", fz == null ? "none above ground" : `${ftk(fz)} ft AGL`) +
+    r("Wet-bulb zero", s.wbz[i] == null ? "none (Tw > 0 °C)" : `${ftk(s.wbz[i])} ft AGL`) +
+    r("Warm nose", s.nose_t[i] == null ? "none" : `${T(s.nose_t[i], 1)}, ${ftk(s.nose_d[i])} ft deep`) +
+    r("Cold layer at sfc", s.cold_depth[i] == null ? "none" : `${ftk(s.cold_depth[i])} ft`) +
+    r("Melt / refreeze energy", `${n1((s.me_sfc[i] || 0) + (s.me_elev[i] || 0), 0)} / ${n1(s.re_sfc[i], 0)} J/kg`, true) +
+    r("Snow growth zone", s.dgz_depth[i] > 0 ? `${ftk(s.dgz_depth[i])} ft, ${dgSat}% sat` : "none") +
+    r("Cloud top", s.cldtop[i] == null ? "–" : T(s.cldtop[i])) +
+    r("T 925 / 850 / 700 hPa", [s.t925[i], s.t850[i], s.t700[i]].map(v => v == null ? "–" : T(v)).join(" / ")) +
+    r("PWAT / low-level jet", `${n1(s.pwat[i], 2)} in / ${n1(s.llj[i], 0)} kt`) +
+    `</div>`;
+}
+
 function renderSounding() {
   const i = S.i, series = seriesFor(i);
   const compare = S.view === "compare";
-  drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1) });
+  const prof0 = series[0].prof, ser = cur().series, marks = [];
+  const fzl = freezingLevelAgl(prof0);
+  if (fzl != null) marks.push({ p: pAtZ(prof0, fzl), label: `0 °C  ${ftk(fzl)} ft`, color: cssVar("--freeze") });
+  if (ser.wbz[i] != null && wet(ser, i)) marks.push({ p: pAtZ(prof0, ser.wbz[i]), label: `Wet-bulb 0 °C  ${ftk(ser.wbz[i])} ft`, color: cssVar("--tw") });
+  renderBanner(i, prof0); renderStrip(); renderInset(i, prof0);
+  drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1), marks });
   $("skleg").innerHTML = compare
     ? series.map(s => `<span><i style="border-color:${s.color}"></i>${s.label}</span>`).join("") + `<span><i class="dash" style="border-color:var(--ink)"></i>Dew point</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone</span>`
     : `<span><i style="border-color:var(--t)"></i>Temperature</span><span><i style="border-color:var(--td)"></i>Dew point</span><span><i class="dot" style="border-color:var(--tw)"></i>Wet bulb</span><span><span class="sw" style="background:var(--warm);opacity:.4"></span>Above 0 °C</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone (−12 to −18 °C)</span>`;
@@ -306,6 +401,8 @@ function downloadCSV() {
 }
 
 /* ----------------------------------------------------------------------------------------------- wiring */
+function getTheme() { try { return localStorage.getItem("theme") || "dark"; } catch (e) { return "dark"; } }
+function applyTheme(t) { document.documentElement.dataset.theme = t; const b = $("theme"); if (b) b.textContent = t === "dark" ? "Switch to light mode" : "Switch to dark mode"; }
 function setHour(i) { S.i = Math.max(0, Math.min(S.times.length - 1, i)); $("hour").value = S.i; renderAll(); }
 function stop() { clearInterval(S.timer); S.timer = null; $("play").textContent = "▶ Play"; }
 async function init() {
@@ -330,6 +427,8 @@ async function init() {
     S.timer = setInterval(() => { if (S.i >= S.times.length - 1) { setHour(0); } else setHour(S.i + 1); }, 700);
   };
   $("csv").onclick = downloadCSV;
+  applyTheme(getTheme());
+  $("theme").onclick = () => { const t = getTheme() === "dark" ? "light" : "dark"; try { localStorage.setItem("theme", t); } catch (e) { /* storage unavailable */ } applyTheme(t); renderAll(); };
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderAll(); });
   document.addEventListener("keydown", e => { if (e.target.tagName === "SELECT") return; if (e.key === "ArrowRight") setHour(S.i + 1); if (e.key === "ArrowLeft") setHour(S.i - 1); });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => S.st && renderAll());
