@@ -1,0 +1,92 @@
+name: Update soundings and deploy
+
+on:
+  schedule:
+    # Only around the 00/06/12/18Z cycles: each run's hours are published from about 1 h after the cycle time to about 3.5 h. The build looks every
+    # 30 min from 1 to 4 h after the cycle (:05 and :35, off the congested top of the hour). A poll that finds nothing new builds and deploys nothing.
+    - cron: "5,35 1-4,7-10,13-16,19-22 * * *"
+  workflow_dispatch:           # always builds
+  push:
+    branches: [main]
+    paths-ignore: ["README.md", "tests/**", ".github/workflows/tests.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One build at a time. A push or a manual run cancels a build that is still running, so a stale run can never deploy over a newer one.
+# A scheduled poll never cancels anything: it waits its turn.
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: sounding-build
+      cancel-in-progress: ${{ github.event_name != 'schedule' }}
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      # Frames already downloaded by earlier runs (one small file per model, run and forecast hour) so a poll only downloads new hours.
+      - uses: actions/cache@v4
+        with:
+          path: cache
+          key: frames-${{ github.run_id }}
+          restore-keys: frames-
+
+      # Scheduled runs only: where the deployed site is, so the build can see whether it already holds these frames.
+      - name: Find the deployed site
+        id: site
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url 2>/dev/null || true)
+          if [ -z "$url" ]; then
+            owner="${GITHUB_REPOSITORY_OWNER,,}"; repo="${GITHUB_REPOSITORY#*/}"
+            if [ "${repo,,}" = "$owner.github.io" ]; then url="https://$owner.github.io"; else url="https://$owner.github.io/$repo"; fi
+          fi
+          echo "deployed site: $url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Build sounding data
+        id: build
+        env:
+          SITE_URL: ${{ steps.site.outputs.url }}
+        run: python build.py --out site/data --procs 4 ${SITE_URL:+--live "$SITE_URL"}
+
+      - name: Assemble site
+        if: steps.build.outputs.built == 'true'
+        run: |
+          cp index.html style.css app.js charts.js site/
+          touch site/.nojekyll
+          du -sh site site/data
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.build.outputs.built == 'true'
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.built == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
