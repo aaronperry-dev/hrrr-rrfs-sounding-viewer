@@ -288,3 +288,22 @@ main { max-width: none; padding: 0 10px 30px; }
   .sub { max-width: none; white-space: normal; }
   .rtbot .panel { max-width: 340px; }
 }
+
+/* ---- fixed-size chrome: nothing above the workstation may change height or width when the hour changes ---- */
+.brand { width: 300px; }
+.top .timebar .tlabel { flex: 0 0 168px; width: 168px; text-align: right; }
+#station { width: 330px; max-width: 34vw; text-overflow: ellipsis; }
+.ws .tlist, .ws .rightcol { overflow-anchor: none; }
+@media (min-width: 1100px) {
+  .status { height: 104px; flex-wrap: nowrap; overflow: hidden; }
+  .banner { flex: 1 1 0; min-width: 0; height: 100%; overflow-y: auto; align-items: center; }
+  .bigtype { flex: 0 0 188px; width: 188px; min-width: 188px; padding: 6px 8px; }
+  .bigtype .val { font-size: 20px; white-space: nowrap; }
+  .why { min-width: 0; }
+  .signals { flex: 0 0 38%; max-width: 38%; height: 100%; overflow-y: auto; align-content: flex-start; padding: 2px 0; }
+}
+@media (max-width: 1099px) {
+  .bigtype { width: 100%; }
+  .status { min-height: 180px; }
+  .top .timebar .tlabel { flex-basis: 140px; width: 140px; }
+}
