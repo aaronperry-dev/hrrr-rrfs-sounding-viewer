@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRRR + RRFS Winter Sounding Blender</title>
+<meta name="description" content="Interactive winter-weather soundings that blend the HRRR and RRFS 3 km models, with BUFKIT-style Skew-T, time-height, meteogram and precipitation-type diagnostics.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M2 14L8 2l6 12z%27 fill=%27%23257de0%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>HRRR + RRFS Winter Sounding Blender</h1>
+    <p class="sub" id="runinfo">Loading model runs…</p>
+  </div>
+  <div class="toprt"><a href="#about" class="link">Method Notes</a></div>
+</header>
+
+<section class="controls" aria-label="Controls">
+  <label class="ctl">Station
+    <select id="station"></select>
+  </label>
+  <label class="ctl">Model View
+    <select id="view">
+      <option value="blend">Blend (HRRR + RRFS)</option>
+      <option value="compare">Compare HRRR, RRFS and Blend</option>
+      <option value="hrrr">HRRR Only</option>
+      <option value="rrfs">RRFS Only</option>
+    </select>
+  </label>
+  <label class="ctl blendctl">Blend Weight
+    <span class="blendrow"><span class="end rr">RRFS</span>
+      <input id="weight" type="range" min="0" max="4" step="1" value="2" aria-label="Blend weight, RRFS to HRRR">
+      <span class="end hr">HRRR</span></span>
+    <span class="wlabel" id="wlabel">50% HRRR · 50% RRFS</span>
+  </label>
+  <label class="ctl">Units
+    <select id="units"><option value="F">°F</option><option value="C">°C</option></select>
+  </label>
+  <label class="ctl">Time Zone
+    <select id="tz"><option value="local">Local</option><option value="UTC">UTC</option></select>
+  </label>
+</section>
+
+<section class="timebar" aria-label="Forecast time">
+  <button id="prev" class="btn" aria-label="Previous hour">◀</button>
+  <button id="play" class="btn" aria-label="Play">▶ Play</button>
+  <button id="next" class="btn" aria-label="Next hour">▶</button>
+  <input id="hour" type="range" min="0" max="0" step="1" value="0" aria-label="Forecast hour">
+  <div class="tlabel"><b id="tmain">–</b><span id="tsub"></span></div>
+</section>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="sounding" aria-selected="true">Sounding</button>
+  <button role="tab" data-tab="timeheight" aria-selected="false">Time–Height</button>
+  <button role="tab" data-tab="meteogram" aria-selected="false">Meteogram</button>
+  <button role="tab" data-tab="table" aria-selected="false">Hourly Table</button>
+</nav>
+
+<main>
+  <section id="tab-sounding" class="tabpane">
+    <div class="grid2">
+      <div class="card">
+        <div class="cardhead"><h2>Skew-T Log-P</h2><div class="legend" id="skleg"></div></div>
+        <div class="chartbox" id="skewt"></div>
+      </div>
+      <div class="side">
+        <div class="card">
+          <div class="cardhead"><h2>Hodograph</h2></div>
+          <div class="chartbox hodobox" id="hodo"></div>
+        </div>
+        <div class="card" id="diag"></div>
+      </div>
+    </div>
+    <div class="card" id="checklist"></div>
+  </section>
+
+  <section id="tab-timeheight" class="tabpane" hidden>
+    <div class="card">
+      <div class="cardhead"><h2>Time–Height Cross Section</h2><span class="hint">Click a time to open its sounding</span></div>
+      <div class="chartbox scrollx" id="th"></div>
+    </div>
+  </section>
+
+  <section id="tab-meteogram" class="tabpane" hidden>
+    <div class="card">
+      <div class="cardhead"><h2>Winter Meteogram</h2><div class="legend" id="mgleg"></div></div>
+      <div class="chartbox scrollx" id="mg"></div>
+    </div>
+  </section>
+
+  <section id="tab-table" class="tabpane" hidden>
+    <div class="card">
+      <div class="cardhead"><h2>Hourly Winter Table</h2><button class="btn" id="csv">Download CSV</button></div>
+      <div class="tablewrap" id="tbl"></div>
+    </div>
+  </section>
+
+  <section class="card about" id="about">
+    <h2>Method Notes</h2>
+    <p><b>What this is.</b> A Python job (<code>build.py</code>, run by GitHub Actions) downloads the newest HRRR and RRFS 3 km runs, pulls the model column above each station, blends the two models, and computes the diagnostics below. This page only draws the result. Soundings are the nearest model grid cell, 25 hPa spacing to 500 hPa, then 50 hPa to 300 hPa.</p>
+    <p><b>Blending.</b> Temperature, relative humidity, winds and vertical motion are a straight weighted mean of the two models at each level; the five blend weights are computed separately (not interpolated), so every diagnostic is a true diagnostic of that blended sounding. Where only one model has a valid time, that model is used alone (see the model tags in the Hourly Table).</p>
+    <p><b>Precipitation type.</b> Revised Bourgouin method on the wet-bulb profile (Birk et al. 2021): surface melt, elevated melt and surface refreeze energies, plus the chance that ice is present in the cloud. A second opinion comes from simple sounding rules of thumb (Haby, NOAA JetStream, Stewart and King 1987 as summarised by W. Junker, WPC) and the models' own categorical flags. Probabilities assume precipitation is occurring; dry columns are greyed out. They are guidance, not a forecast, and they say nothing about model uncertainty or surface stickiness.</p>
+    <p><b>Snow.</b> Snow-to-liquid ratio from the Cobb-style layer method, the Kuchera method (warmest layer below 500 hPa) and the Wakefield 850–700 hPa thickness fit. Hourly snow = model liquid precipitation × ratio × the snow share of the precipitation-type diagnosis. The snow growth zone is −12 to −18 °C. The Cobb table values should be re-checked against the paper before relying on them for more than guidance.</p>
+    <p><b>Caveats.</b> A model sounding is a 3 km grid-cell average: shallow warm layers, valley cold pools and summit-to-valley terrain differences can be lost (the Mount Washington point sits on much lower model terrain than the real summit). Elevated CAPE is an approximate parcel calculation for thundersnow and convective banding, not severe-weather guidance.</p>
+    <p class="refs">Reading: <a href="https://www.theweatherprediction.com/habyhints/167/">Haby, winter precipitation from soundings</a> · <a href="https://www.noaa.gov/jetstream/upperair/skewt_samples">NOAA JetStream sample soundings</a> · <a href="https://wasatchweatherweenies.blogspot.com/2026/11/skew-t-precipitation-type-diagnostics.html">Skew-T precipitation type diagnostics</a> · <a href="https://www.wpc.ncep.noaa.gov/research/snow2a/snow2a.pdf">WPC winter weather forecasting slides</a> · <a href="https://blog.weather.us/guidelines-for-determining-winter-precip-types/">weather.us guidelines</a></p>
+    <p class="refs">Data: NOAA HRRR and RRFS on AWS Open Data. Data compiled and page created by Aaron Perry (<a href="https://aaronperry-dev.github.io">aaronperry-dev.github.io</a>).</p>
+  </section>
+</main>
+
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[
+  {"id": "KIZG", "name": "Fryeburg, ME (Eastern Slopes)", "lat": 43.9911, "lon": -70.9478},
+  {"id": "KPWM", "name": "Portland, ME", "lat": 43.6462, "lon": -70.3093},
+  {"id": "KLEW", "name": "Lewiston, ME", "lat": 44.0485, "lon": -70.2835},
+  {"id": "KAUG", "name": "Augusta, ME", "lat": 44.3207, "lon": -69.7973},
+  {"id": "KBGR", "name": "Bangor, ME", "lat": 44.8074, "lon": -68.8281},
+  {"id": "KCAR", "name": "Caribou, ME", "lat": 46.8715, "lon": -68.0173},
+  {"id": "KBML", "name": "Berlin, NH", "lat": 44.5758, "lon": -71.1788},
+  {"id": "KMWN", "name": "Mount Washington, NH (model terrain is far lower than the summit)", "lat": 44.2706, "lon": -71.3033},
+  {"id": "KCON", "name": "Concord, NH", "lat": 43.2027, "lon": -71.5023},
+  {"id": "KPSM", "name": "Portsmouth, NH", "lat": 43.0779, "lon": -70.8233},
+  {"id": "KBTV", "name": "Burlington, VT", "lat": 44.4719, "lon": -73.1533},
+  {"id": "KBOS", "name": "Boston, MA", "lat": 42.3629, "lon": -71.0064},
+  {"id": "KORH", "name": "Worcester, MA", "lat": 42.2673, "lon": -71.8757},
+  {"id": "KALB", "name": "Albany, NY", "lat": 42.7483, "lon": -73.8017},
+  {"id": "KBDL", "name": "Hartford, CT", "lat": 41.9389, "lon": -72.6832},
+  {"id": "KPVD", "name": "Providence, RI", "lat": 41.7236, "lon": -71.4282},
+  {"id": "KBUF", "name": "Buffalo, NY", "lat": 42.9405, "lon": -78.7322},
+  {"id": "KJFK", "name": "New York (JFK), NY", "lat": 40.6398, "lon": -73.7789}
+]
