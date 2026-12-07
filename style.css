@@ -75,7 +75,6 @@ main { padding-bottom: 40px; }
 .scrollx { overflow-x: auto; }
 .chart { width: 100%; height: auto; display: block; font-family: inherit; }
 #skewt svg { display: block; max-width: 100%; height: auto; }
-.hodobox, .fgbox { max-width: 360px; margin: 0 auto; }        /* hodograph is 1:1, the frontogenesis profile 4:3 */
 .ax { font-size: 10.5px; fill: var(--mute); }
 .axb { font-size: 11.5px; fill: var(--ink); font-weight: 650; }
 .axt { font-size: 10px; fill: var(--mute); }
@@ -148,8 +147,6 @@ table.data td.dim { color: var(--mute); }
 .ticks span { flex: 1 1 0; min-width: 0; font-size: 10px; color: var(--mute); text-align: left; white-space: nowrap; overflow: visible; height: 14px; }
 .stripleg { display: flex; gap: 12px; font-size: 11.5px; color: var(--mute); margin-top: 2px; }
 
-.sharp { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 8px; }
-.rightcol { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; align-content: start; }
 .dgzstat { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12.5px; margin: 4px 0; }
 .dgzstat span { color: var(--mute); } .dgzstat b { text-align: right; font-weight: 600; }
 .dgzread, .fgnote { font-size: 12.5px; line-height: 1.4; margin-top: 6px; }
@@ -208,3 +205,86 @@ table.data td.dim { color: var(--mute); }
 .big { font-size: 20px; }
 
 .wnote { font-size: 12.5px; line-height: 1.4; margin-top: 6px; color: var(--ink); }
+
+
+/* =================================================================================================== workstation (BUFKIT / AWIPS style)
+   One compact top bar, then a fixed grid: forecast-hour list | square Skew-T | parameter list. The Skew-T box sets the height (--wsh) of the
+   other two columns, so everything lines up and the whole profile fits on one screen. */
+body { font-size: 13px; }
+.top { position: sticky; top: 0; z-index: 8; background: var(--bg); flex-wrap: nowrap; align-items: center; gap: 14px; padding: 6px 10px; max-width: none; margin: 0; border-bottom: 1px solid var(--line); }
+.brand { flex: 0 0 auto; min-width: 0; }
+h1 { font-size: 15px; white-space: nowrap; }
+.sub { font-size: 11px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+.top .timebar { flex: 1 1 auto; position: static; max-width: none; margin: 0; padding: 0; min-width: 0; }
+.tlabel { min-width: 0; white-space: nowrap; font-size: 12.5px; }
+.tlabel span { display: none; }
+.toprt { flex: 0 0 auto; align-items: center; }
+.btn, select { border-radius: 4px; padding: 4px 10px; font-size: 12.5px; }
+select { padding-right: 24px; }
+.tabs { max-width: none; margin: 0; padding: 0 10px; margin-bottom: 6px; }
+.tabs button { padding: 5px 14px; font-size: 13px; }
+main { max-width: none; padding: 0 10px 30px; }
+.card, .wsec, .panel, .skbox, .banner { border-radius: 3px; }
+
+.status { display: flex; align-items: stretch; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.banner { flex: 1 1 520px; padding: 5px 10px; margin: 0; gap: 0 12px; background: var(--plot); }
+.bigtype { min-width: 118px; padding: 3px 10px; border-radius: 3px; }
+.bigtype .lab { font-size: 9.5px; }
+.bigtype .val { font-size: 22px; }
+.why .head { font-size: 14px; margin: 0; }
+.why ul { display: flex; flex-wrap: wrap; gap: 0 16px; list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.why li { margin: 0; }
+.signals { flex: 1 1 360px; margin: 0; align-content: center; }
+.sig { font-size: 12px; padding: 3px 9px; }
+.strip { display: none; }
+
+.ws { --wsh: 640px; display: grid; grid-template-columns: 204px max-content minmax(330px, 1fr); gap: 6px; align-items: start; margin-bottom: 8px; }
+.skbox { padding: 4px 6px; }
+.skbox .legend { margin-bottom: 2px; font-size: 11.5px; }
+
+/* forecast-hour list */
+.tlist { height: var(--wsh); overflow-y: auto; background: var(--plot); border: 1px solid var(--line); font: 11.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.tl-head, .tl-row { display: grid; grid-template-columns: 38px 28px 1fr 36px 32px; gap: 4px; align-items: center; padding: 0 6px; }
+.tl-head { position: sticky; top: 0; z-index: 1; background: var(--line); color: var(--mute); height: 20px; text-transform: uppercase; font-size: 10px; }
+.tl-head span:nth-child(n+3), .tl-row span:nth-child(n+3) { text-align: right; }
+.tl-day { padding: 3px 6px; background: color-mix(in srgb, var(--accent) 22%, var(--plot)); color: var(--ink); font-weight: 700; font-size: 10.5px; }
+.tl-row { width: 100%; height: 21px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); cursor: pointer; font: inherit; text-align: left; position: relative; }
+.tl-row:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tl-row.cur { background: color-mix(in srgb, var(--accent) 38%, transparent); outline: 1px solid var(--ink); outline-offset: -1px; font-weight: 700; }
+.tl-row .pt { text-align: center; border-radius: 2px; font-weight: 700; color: #fff; height: 15px; line-height: 15px; }
+.tl-row .pt.SN { background: var(--sn); } .tl-row .pt.PL { background: var(--pl); color: #191919; } .tl-row .pt.ZR { background: var(--zr); } .tl-row .pt.RA { background: var(--ra); }
+.tl-row .pt:empty, .tl-row .pt:not(.SN):not(.PL):not(.ZR):not(.RA) { color: var(--mute); }
+.tl-row[data-sig]::after { content: ""; position: absolute; left: 1px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: #ffd23f; }
+.tl-row[data-sig="alert"]::after { background: #ff4d4d; }
+
+/* parameter list: monospaced, one column, section title bars like an AWIPS text window */
+.rightcol { display: flex; flex-direction: column; gap: 6px; height: var(--wsh); min-width: 0; }
+.params { flex: 1 1 0; min-height: 0; overflow-y: auto; display: block; background: var(--plot); border: 1px solid var(--line); margin: 0; font: 12px/1.25 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.params .wsec { background: none; border: 0; border-radius: 0; padding: 0 0 4px; }
+.params .wsec h3 { margin: 0; padding: 2px 8px; background: var(--line); color: var(--ink); font-size: 10.5px; position: sticky; top: 0; z-index: 1; }
+.params .wrow { padding: 2px 8px; font-size: 12px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.params .wrow > span { color: var(--mute); }
+.params .wrow > b { font-weight: 700; text-align: right; }
+.params .wrow.f-watch > b { color: #ffd23f; } .params .wrow.f-alert > b { color: #ff5a5a; }
+:root[data-theme="light"] .params .wrow.f-watch > b { color: #a86b00; } :root[data-theme="light"] .params .wrow.f-alert > b { color: #c01f1f; }
+.params .pbar { margin: 3px 8px; width: auto; }
+.params .verdict { padding: 0 8px; }
+.params .wnote { padding: 2px 8px 0; font: 12px/1.35 system-ui, sans-serif; color: var(--mute); }
+.params .big { font-size: 15px; }
+.rtbot { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px; flex: 0 0 auto; }
+.rtbot .panel { padding: 4px 8px; }
+.hodobox, .fgbox { max-width: 215px; margin: 0 auto; }
+.fgnote { display: none; }
+.rtbot .ptitle { margin-bottom: 2px; }
+
+@media (max-width: 1099px) {
+  .ws { grid-template-columns: minmax(0, 1fr); }
+  .tlist { display: none; }
+  .strip { display: block; margin-bottom: 6px; }
+  .rightcol { height: auto; }
+  .params { overflow: visible; }
+  .top { flex-wrap: wrap; position: static; }
+  .top .timebar { flex-basis: 100%; order: 3; }
+  .sub { max-width: none; white-space: normal; }
+  .rtbot .panel { max-width: 340px; }
+}

@@ -172,11 +172,14 @@ function drawFronto(container, levels, vals, opts) {
 /* series: [{label, color, prof, dash:{t,td,tw}, widthT}]  mode: "single" uses the classic red/green/blue colours, "compare" the model colours. */
 function drawSkewT(container, series, opts) {
   container.querySelectorAll("svg").forEach(s => s.remove());
-  // Standard format: a SQUARE plot (45-degree-style isotherms), sized to the screen height and the room beside the side panels. Never stretched.
-  const avail = (container.closest(".sharp") || container.parentElement || container).clientWidth || 900;
-  const narrow = avail < 900, hmax = clamp((window.innerHeight || 800) - 430, 420, 680);
+  // Standard format: a SQUARE plot area. It is as tall as the screen allows below the status bar, so the whole profile is in view without scrolling.
+  const ws = container.closest(".ws") || container.parentElement;
+  const avail = ws.clientWidth || 900, narrow = avail < 1100;
+  const top = container.getBoundingClientRect().top + (window.scrollY || 0);
   SK.L = narrow ? 36 : 44; SK.R = narrow ? 76 : 100;
-  SK.W = SK.H = Math.max(220, narrow ? Math.min(avail - SK.L - SK.R, 640) : Math.min(hmax, Math.round(avail * 0.6) - SK.L - SK.R));
+  const room = (window.innerHeight || 800) - top - SK.T - SK.B - 24;
+  const hmax = clamp(room, 380, 760);
+  SK.W = SK.H = Math.max(220, narrow ? Math.min(avail - SK.L - SK.R - 20, 640) : Math.min(hmax, avail - 200 - 340 - 40 - SK.L - SK.R));
   SK.tMin = -35; SK.tRange = 62; SK.sx = SK.W / SK.tRange; SK.skew = 0.88;
   const svg = svgEl("svg", { viewBox: `0 0 ${SK.L + SK.W + SK.R} ${SK.T + SK.H + SK.B}`, class: "chart skewt", role: "img",
     "aria-label": "Skew-T log-P sounding" }, container);

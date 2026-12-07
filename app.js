@@ -277,7 +277,7 @@ function wireTips() {
 function renderWDiag(i, prof) {
   const s = cur().series, w = wet(s, i), fz = freezingLevelAgl(prof);
   const fr = [["sn", s.f_sn[i]], ["pl", s.f_pl[i]], ["zr", s.f_zr[i]], ["ra", s.f_ra[i]]];
-  const row = (label, value, tipHtml, flag) => `<div class="wrow"><span ${tipHtml ? tipAttr(tipHtml) : ""}>${label}</span><b>${value}${flag ? `<i class="dot ${flag}" aria-label="favorable for winter weather"></i>` : ""}</b></div>`;
+  const row = (label, value, tipHtml, flag) => `<div class="wrow${flag ? " f-" + flag : ""}"><span ${tipHtml ? tipAttr(tipHtml) : ""}>${label}</span><b>${value}${flag ? `<i class="dot ${flag}" aria-label="favorable for winter weather"></i>` : ""}</b></div>`;
   const chip = code => `<span class="chip ${w && code ? code : "none"}">${w && code ? PT[code] : "Dry"}</span>`;
   const me = (s.me_sfc[i] || 0) + (s.me_elev[i] || 0), dgSat = s.dgz_depth[i] > 0 ? Math.round(100 * s.dgz_sat[i] / s.dgz_depth[i]) : null;
   const hasSsp = s.ssp && s.ssp[i] != null, sspCold = hasSsp && s.tw2[i] != null && s.tw2[i] <= 2;
@@ -303,7 +303,8 @@ function renderWDiag(i, prof) {
     row("Cloud top", s.cldtop[i] == null ? "–" : `${T(s.cldtop[i])}`, tip("Cloud-top temperature", "Whether the cloud is cold enough to hold ice.", null, "Warmer than about −4 °C almost never has ice without seeding; about 75% hold some ice at −14 °C; nearly all by −18 °C (Stewart and King)."))  +
     row("Ratio Cobb / Kuchera / Wakefield", s.f_sn[i] < 5 ? "not snow" : `${n1(s.slr_cobb[i], 0)} / ${n1(s.slr_kuch[i], 0)} / ${n1(s.slr_kakq[i], 0)} : 1`, tip("Snow-to-liquid ratio", "Inches of snow per inch of liquid by three methods: Cobb (layer by layer), Kuchera (warmest layer below 500 hPa) and Wakefield 850–700 hPa thickness.", null, "About 10:1 is average; 15:1 and up is fluffy; under 9:1 is wet snow."), s.f_sn[i] >= 40 && s.slr_cobb[i] >= 15 ? "watch" : "") +
     row("Snow this hour (Cobb)", `${n1(s.snow_cobb[i], 2)} in`, null) +
-    row("Snow so far (Cobb)", `${n1(cumul(s, "snow_cobb")[i], 1)} in`, tip("Snow so far", "Running total of Cobb-ratio snowfall from the start of this forecast window to the selected hour.", null, null)) + `</div>`;
+    row("Snow so far (Cobb)", `${n1(cumul(s, "snow_cobb")[i], 1)} in`, tip("Snow so far", "Running total of Cobb-ratio snowfall from the start of this forecast window to the selected hour.", null, null)) +
+    `<div class="wnote">${dgzStatus(dgzStats(prof))}</div></div>`;
 
   const sec4 = `<div class="wsec"><h3>Snow Squall and Instability</h3>` +
     row("Snow Squall Parameter", hasSsp ? `<span class="big">${n1(s.ssp[i], 1)}</span>${sspCold ? "" : " (too warm for snow)"}` : "–", tip("Snow Squall Parameter (SNSQ)", "Combines 0–2 km relative humidity, 0–2 km potential instability (θe falling with height) and 0–2 km mean wind: ((RH − 60%) / 15%) × ((4 − 2 km Δθe) / 4) × (wind / 9 m/s). Banacos et al. 2014; used by SPC and NWS.", hasSsp ? `${n1(s.ssp[i], 2)}` : null, "Near or above 1 is favorable for snow squalls. Here the RH and instability terms are floored at zero."), sspCold && s.ssp[i] >= 2 ? "alert" : sspCold && s.ssp[i] >= 1 ? "watch" : "") +
@@ -349,19 +350,29 @@ function fgText(r, dg) {
 const FG_RULE = "These cutoffs are my rules of thumb, not official values: +3 or more is moderate, +8 or more strong. Units are K per 100 km per 3 h. The wind and temperature differences are taken over about 60 km on a 3 km model grid, so narrow bands can be smoothed out.";
 
 function renderSide(i, prof0, s) {
-  const ds = dgzStats(prof0), w = wet(s, i);
-  let h = `<div class="ptitle">Snow Growth Zone, ${ds ? "this sounding" : "none"}</div>`;
-  if (ds) {
-    h += `<div class="dgzbar" aria-hidden="true"><i style="width:${ds.sat}%"></i></div><div class="hint">${ds.sat}% of the zone at 90% RH or higher</div>` +
-      `<div class="dgzstat"><span ${tipAttr(tip("Snow growth zone height", "The layer between −12 and −18 °C, given as height above ground.", null, "Deep (about 2,600 ft or more) and saturated is best."))}>Layer</span><b>${Math.round(ds.zb * FT).toLocaleString("en-US")}–${Math.round(ds.zt * FT).toLocaleString("en-US")} ft AGL</b>` +
-      `<span>Depth</span><b>${Math.round(ds.depth * FT).toLocaleString("en-US")} ft</b><span>Mean temperature</span><b>${T(ds.t)}</b><span>Mean RH</span><b>${Math.round(ds.rh)}%</b>` +
-      `<span ${tipAttr(tip("Omega", "Vertical motion in pressure units. Negative is rising air, which is what makes snow.", null, "−10 µb/s or stronger is solid lift."))}>Mean omega</span><b>${ds.om == null ? "–" : Math.round(ds.om) + " µb/s"}</b></div>` +
-      `<div class="dgzread">${dgzStatus(ds)}${w ? "" : " <span class=\"hint\">(No precipitation this hour.)</span>"}</div>`;
-  } else h += `<div class="dgzread">${dgzStatus(null)}</div>`;
-  $("dgzpanel").innerHTML = h;
+  const ds = dgzStats(prof0);
   const lv = S.idx.fg_levels, vals = (s.fg && s.fg[i]) || lv.map(() => null), r = fgRead(s, i);
   drawFronto($("fgchart"), lv, vals, { dgz: ds });
-  $("fgnote").innerHTML = fgText(r, ds) + ` <span class="hint" ${tipAttr(tip("Frontogenesis", "How fast the horizontal temperature gradient is tightening. Rising air on the warm side of a front, plus the air that sinks nearby, makes narrow bands of heavier snow.", `Bars show each level; the shaded band is the snow growth zone and dashed lines mark +3 and +8.`, FG_RULE))}>What is this?</span>`;
+  $("fgtitle").innerHTML = `Frontogenesis by level <span class="hint" ${tipAttr(tip("Frontogenesis", "How fast the horizontal temperature gradient is tightening. Rising air on the warm side of a front, plus the air that sinks nearby, makes narrow bands of heavier snow.", `Bars show each level; the shaded band is the snow growth zone and dashed lines mark +3 and +8.`, FG_RULE))}>(what is this?)</span>`;
+}
+
+
+/* ---- BUFKIT-style forecast-hour list: pick an hour, see its type, temperature, liquid and snow at a glance */
+function renderTList() {
+  const s = cur().series, times = dispTimes(), N = times.length;
+  let h = `<div class="tl-head"><span>Time</span><span>Type</span><span>T</span><span>Liq</span><span>Snow</span></div>`, day = null;
+  for (let k = 0; k < N; k++) {
+    const d = times[k], dk = fDay(d);
+    if (dk !== day) { day = dk; h += `<div class="tl-day">${dk}</div>`; }
+    const w = wet(s, k), code = w ? s.ptype[k] : "";
+    h += `<button type="button" class="tl-row${k === S.i ? " cur" : ""}" data-k="${k}"${sigAttr(s, k)} aria-label="${fFull(d)}">` +
+      `<span class="tm">${fHour(d)}</span><span class="pt ${code}">${code || "·"}</span><span>${T(s.t2[k])}</span>` +
+      `<span>${w ? n1(s.qpf[k], 2) : ""}</span><span>${w && s.snow_cobb[k] >= 0.05 ? n1(s.snow_cobb[k], 1) : ""}</span></button>`;
+  }
+  const box = $("tlist"); box.innerHTML = h;
+  box.querySelectorAll(".tl-row").forEach(b => b.onclick = () => { stop(); setHour(+b.dataset.k); });
+  const cur_ = box.querySelector(".tl-row.cur");
+  if (cur_) box.scrollTop = Math.max(0, cur_.offsetTop - box.clientHeight / 2 + cur_.offsetHeight / 2);
 }
 
 function renderSounding() {
@@ -373,13 +384,14 @@ function renderSounding() {
   if (ser.wbz[i] != null && wet(ser, i)) marks.push({ p: pAtZ(prof0, ser.wbz[i]), label: `Wet-bulb 0 °C  ${ftk(ser.wbz[i])} ft`, color: cssVar("--tw") });
   TIPS.length = 0;
   const sigs = winterSignals(ser, i, prof0);
-  renderBanner(i, prof0); renderSignals(sigs); renderStrip(); renderWDiag(i, prof0);
+  renderBanner(i, prof0); renderSignals(sigs); renderStrip(); renderWDiag(i, prof0); renderTList();
   $("hodopanel").hidden = !S.hodo; renderSide(i, prof0, ser);
   drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1), marks });
   $("skleg").innerHTML = compare
     ? series.map(s => `<span><i style="border-color:${s.color}"></i>${s.label}</span>`).join("") + `<span><i class="dash" style="border-color:var(--ink)"></i>Dew point</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone</span>`
     : `<span><i style="border-color:var(--t)"></i>Temperature</span><span><i style="border-color:var(--td)"></i>Dew point</span><span><i class="dot" style="border-color:var(--tw)"></i>Wet bulb</span><span><span class="sw" style="background:var(--warm);opacity:.4"></span>Above 0 °C</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone (−12 to −18 °C)</span>`;
   if (S.hodo) drawHodograph($("hodo"), series[0].prof, {});
+  $("sharp").style.setProperty("--wsh", $("sharp").clientWidth >= 1100 ? document.querySelector(".skbox").offsetHeight + "px" : "auto");   // side columns match the Skew-T box
   renderDiag(i);
   renderChecklist(i);
 }
@@ -628,7 +640,7 @@ async function init() {
   $("hodoOpt").checked = S.hodo;
   $("hodoOpt").onchange = e => { S.hodo = e.target.checked; try { localStorage.setItem("hodo", S.hodo ? "1" : "0"); } catch (err) { /* storage unavailable */ } renderAll(); };
   wireTips();
-  let rz, lastW = innerWidth; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth !== lastW) { lastW = innerWidth; if (S.st && S.tab === "sounding") renderAll(); } }, 150); });   // width changes only: mobile toolbars change the height while scrolling
+  let rz, lastW = innerWidth, lastH = innerHeight; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth !== lastW || (innerWidth >= 1100 && Math.abs(innerHeight - lastH) > 80)) { lastW = innerWidth; lastH = innerHeight; if (S.st && S.tab === "sounding") renderAll(); } }, 150); });   // width changes only: mobile toolbars change the height while scrolling
   $("theme").onclick = () => { const t = getTheme() === "dark" ? "light" : "dark"; try { localStorage.setItem("theme", t); } catch (e) { /* storage unavailable */ } applyTheme(t); renderAll(); };
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderAll(); });
   document.addEventListener("keydown", e => { if (e.target.tagName === "SELECT") return; if (e.key === "ArrowRight") setHour(S.i + 1); if (e.key === "ArrowLeft") setHour(S.i - 1); });

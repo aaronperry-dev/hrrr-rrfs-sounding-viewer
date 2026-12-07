@@ -14,6 +14,13 @@
     <h1>HRRR + RRFS Winter Sounding</h1>
     <p class="sub" id="runinfo">Loading model runs…</p>
   </div>
+  <div class="timebar" aria-label="Forecast time">
+    <button id="prev" class="btn" aria-label="Previous hour">◀</button>
+    <button id="play" class="btn" aria-label="Play">▶ Play</button>
+    <button id="next" class="btn" aria-label="Next hour">▶</button>
+    <input id="hour" type="range" min="0" max="0" step="1" value="0" aria-label="Forecast hour">
+    <div class="tlabel"><b id="tmain">–</b><span id="tsub"></span></div>
+  </div>
   <div class="toprt">
     <label class="ctl inline">Station <select id="station"></select></label>
     <details class="opts">
@@ -47,38 +54,34 @@
   </div>
 </header>
 
-<section class="timebar" aria-label="Forecast time">
-  <button id="prev" class="btn" aria-label="Previous hour">◀</button>
-  <button id="play" class="btn" aria-label="Play">▶ Play</button>
-  <button id="next" class="btn" aria-label="Next hour">▶</button>
-  <input id="hour" type="range" min="0" max="0" step="1" value="0" aria-label="Forecast hour">
-  <div class="tlabel"><b id="tmain">–</b><span id="tsub"></span></div>
-</section>
-
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="sounding" aria-selected="true">Sounding</button>
-  <button role="tab" data-tab="timeheight" aria-selected="false">Time–Height</button>
-  <button role="tab" data-tab="meteogram" aria-selected="false">Meteogram</button>
-  <button role="tab" data-tab="table" aria-selected="false">Hourly Table</button>
+  <button role="tab" data-tab="sounding" aria-selected="true">Profile</button>
+  <button role="tab" data-tab="timeheight" aria-selected="false">Cross Section</button>
+  <button role="tab" data-tab="meteogram" aria-selected="false">Overview</button>
+  <button role="tab" data-tab="table" aria-selected="false">Text Table</button>
 </nav>
 
 <main>
   <section id="tab-sounding" class="tabpane">
-    <div class="banner" id="banner"></div>
-    <div class="signals" id="signals" aria-label="Winter weather signals"></div>
+    <div class="status">
+      <div class="banner" id="banner"></div>
+      <div class="signals" id="signals" aria-label="Winter weather signals"></div>
+    </div>
     <div class="strip" id="strip"></div>
-    <div class="sharp" id="sharp">
+    <div class="ws" id="sharp">
+      <aside class="tlist" id="tlist" aria-label="Forecast hours"></aside>
       <div class="skbox">
         <div class="legend" id="skleg"></div>
         <div class="chartbox" id="skewt"></div>
       </div>
       <div class="rightcol" id="rightcol">
-        <div class="panel" id="dgzpanel"></div>
-        <div class="panel" id="fgpanel"><div class="ptitle">Frontogenesis</div><div class="chartbox fgbox" id="fgchart"></div><div class="fgnote" id="fgnote"></div></div>
-        <div class="panel hodopanel" id="hodopanel" hidden><div class="ptitle">Hodograph</div><div class="chartbox hodobox" id="hodo"></div></div>
+        <section class="params" id="wdiag" aria-label="Winter parameters"></section>
+        <div class="rtbot">
+          <div class="panel" id="fgpanel"><div class="ptitle" id="fgtitle">Frontogenesis by level</div><div class="chartbox fgbox" id="fgchart"></div><div class="fgnote" id="fgnote"></div></div>
+          <div class="panel hodopanel" id="hodopanel" hidden><div class="ptitle">Hodograph</div><div class="chartbox hodobox" id="hodo"></div></div>
+        </div>
       </div>
     </div>
-    <section class="wdiag" id="wdiag" aria-label="Winter diagnostics"></section>
     <details class="more">
       <summary>Detailed diagnostics and sounding checklist</summary>
       <div class="moregrid"><div class="card" id="diag"></div><div class="card" id="checklist"></div></div>

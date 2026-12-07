@@ -4,12 +4,21 @@ An interactive, BUFKIT-style sounding viewer for winter weather. A Python job do
 
 ## What you can do on the page
 
-| Tab | What it shows |
+The **Profile** tab is laid out like a BUFKIT / AWIPS workstation and fits on one screen:
+
+| Area | What it shows |
 |---|---|
-| **Sounding** | A SHARPPy-style screen: a big surface precip-type banner with the reason, winter-weather signal chips (snow squall setup, snow growth, heavy or wet snow, freezing rain, sleet, mixed signal, thundersnow, flash freeze, blowing snow) with explanatory tooltips, a clickable per-hour type strip, a full-width Skew-T (blend, HRRR, RRFS or all overlaid) with freezing level and wet-bulb zero marked, and a Winter Diagnostics board beneath it. The hodograph is off by default (Options → Show hodograph) |
-| **Time–Height** | Relative humidity, rising-air (ω) contours, 0 °C and snow-growth-zone isotherms, wind barbs; click a time to open its sounding |
-| **Meteogram** | 2 m temperature / wet bulb / dew point, precipitation-type strip and liquid precipitation, hourly and cumulative snowfall (Cobb, Kuchera, 10:1), wind and gust, 925/850/700 hPa temperature, snow growth zone depth |
-| **Hourly Table** | BUFKIT-style text table with CSV download |
+| Top bar | Run info, forecast-hour slider with play, station, options |
+| Status bar | Surface precip type with the reason, and winter-weather signal chips (snow squall setup, snow growth, frontogenesis, heavy or wet snow, freezing rain, sleet, mixed signal, thundersnow, flash freeze, blowing snow), each with an explanatory tooltip |
+| Left: forecast hours | BUFKIT-style list of every hour with type, temperature, liquid and snow; click to step through |
+| Center: Skew-T | Square plot with T, Td, Tw, the 0 °C and wet-bulb 0 °C levels, snow growth zone shading, wind barbs and a saturation bar; the hover readout gives the column at that level plus the snow growth zone conditions |
+| Right: parameter list | Monospaced text window in sections (surface and type, melting and freezing, snow growth and ratio, frontogenesis, snow squall and instability, moisture and dynamics), values colored amber or red when favorable for winter weather; frontogenesis profile below it, optional hodograph |
+
+| Other tabs | What they show |
+|---|---|
+| **Cross Section** | Relative humidity, rising-air (ω) contours, 0 °C and snow-growth-zone isotherms, wind barbs; click a time to open its profile |
+| **Overview** | Time series: 2 m temperature / wet bulb / dew point, precipitation-type strip and liquid, hourly and cumulative snowfall, wind and gust, 925/850/700 hPa temperature, frontogenesis, snow growth zone depth |
+| **Text Table** | BUFKIT-style text table with CSV download |
 
 Controls: station, model view (blend / compare all / HRRR / RRFS), **blend weight** (0, 25, 50, 75, 100 % HRRR), °F or °C, local or UTC time, forecast-hour slider with play, keyboard arrows. Add `#KIZG` (any station id) to the URL to open a station directly.
 
