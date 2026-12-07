@@ -139,6 +139,7 @@ def analyze(frame: dict, qpf_in=None):
     shear_sfc_850 = np.hypot(u850, v850) * MS_TO_KT
 
     ivt = diag.ivt(p, t, rh, u, v)
+    ssq = diag.snow_squall(prof, u, v, np.concatenate([np.ones_like(valid[:1]), valid]))
 
     wspd = np.hypot(sfc["u10"], sfc["v10"]) * MS_TO_KT
     wdir = (270.0 - np.degrees(np.arctan2(sfc["v10"], sfc["u10"]))) % 360.0
@@ -161,6 +162,7 @@ def analyze(frame: dict, qpf_in=None):
         cold_depth=f(cold_d), tmax_1km=f(tmax_1km), tw_max=f(tw_max), rule=rule_i[0], wbz_hi=f(wbz_hi),
         me_sfc=f(me["me_sfc"]), me_elev=f(me["me_elev"]), re_sfc=f(me["re_sfc"]), cape=f(cape), ivt=f(ivt), warm_tw=f(warm_tw), thk_1000_850=f(thk_1000_850),
         thetae_d=f(thetae_d), lapse75=f(lapse75), llj=f(llj), llj_agl=f(llj_agl), shear_sfc_850=f(shear_sfc_850),
+        ssp=f(ssq["ssp"]), ssp_rh=f(ssq["ssp_rh"]), ssp_dte=f(ssq["ssp_dte"]), ssp_wind=f(ssq["ssp_wind"]),
     )
 
     # model categorical precipitation flags (blended flags are fractions) -> label
@@ -194,7 +196,7 @@ _ROUND = dict(
     metw=1, retw=1, ice=0, wbz=0, mlt=0, nose_t=1, nose_d=0, cldtop=1, dgz_depth=0, dgz_sat=0, dgz_rh=0, dgz_om=1, dgz_oprh=2,
     slr_cobb=1, slr_kuch=1, slr_kakq=1, snow_cobb=2, snow_kuch=2, snow_10=2, pwat=2, thk_850_700=0, t925=1, t850=1, t700=1, t500=1,
     cold_depth=0, tmax_1km=1, tw_max=1, wbz_hi=0, me_sfc=1, me_elev=1, re_sfc=1, cape=0, ivt=0, warm_tw=1, thk_1000_850=1,
-    thetae_d=1, lapse75=1, llj=0, llj_agl=0, shear_sfc_850=0,
+    thetae_d=1, lapse75=1, llj=0, llj_agl=0, shear_sfc_850=0, ssp=2, ssp_rh=0, ssp_dte=1, ssp_wind=1,
 )
 PTYPE_LABEL = {i: n for i, n in enumerate(PTYPES)}
 

@@ -182,3 +182,20 @@ def test_stations_file_is_valid_and_on_grid():
     ids = [s["id"] for s in st]
     assert len(ids) == len(set(ids)) and "KIZG" in ids
     Lambert().nearest(np.array([s["lat"] for s in st]), np.array([s["lon"] for s in st]))
+
+
+def test_snow_squall_parameter():
+    def run(tsfc, lapse, rh, wind):
+        t = (tsfc - lapse * (1000 - LV) / 100.0).astype(np.float32)[:, None, None]
+        r = np.full_like(t, rh)
+        prof = th.build_profile(LV, t, r, np.zeros_like(t), np.array([[1000.0]], np.float32), np.zeros((1, 1), np.float32),
+                                np.array([[tsfc]], np.float32), np.array([[rh]], np.float32))
+        u = np.full(prof["p"].shape, wind, np.float32)
+        ok = np.ones(prof["p"].shape, bool)
+        return diag.snow_squall(prof, u, np.zeros_like(u), ok)
+    hot = run(-3.0, 8.0, 95.0, 15.0)                       # moist, steep low-level lapse rate, strong wind: favorable
+    assert hot["ssp_dte"][0] < 0 and hot["ssp"][0] > 1.0
+    assert hot["ssp"][0] == pytest.approx(((hot["ssp_rh"][0] - 60) / 15) * ((4 - hot["ssp_dte"][0]) / 4) * (hot["ssp_wind"][0] / 9), rel=1e-3)
+    assert run(-3.0, 8.0, 95.0, 2.0)["ssp"][0] < hot["ssp"][0] / 4          # light wind
+    assert run(-3.0, 8.0, 50.0, 15.0)["ssp"][0] == 0.0                      # dry low levels: the RH term is floored at zero
+    assert run(-3.0, 2.0, 95.0, 15.0)["ssp"][0] < 1.0                       # stable column (theta-e increases with height)

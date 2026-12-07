@@ -1,7 +1,7 @@
 /* App logic: loads the JSON the Python build wrote, keeps the UI state, renders the four tabs. */
 "use strict";
 const WEIGHTS = ["0", "25", "50", "75", "100"];                  // percent HRRR in each stored blend
-const S = { idx: null, st: null, i: 0, view: "blend", wi: 2, tab: "sounding", units: "F", tz: "local", timer: null, times: [], cache: {} };
+const S = { hodo: false, idx: null, st: null, i: 0, view: "blend", wi: 2, tab: "sounding", units: "F", tz: "local", timer: null, times: [], cache: {} };
 const $ = id => document.getElementById(id);
 const FT = 3.28084;
 
@@ -138,6 +138,11 @@ function renderBanner(i, prof) {
     `<div class="why"><div class="head">${it.head}${agree}</div><ul>${it.why.map(x => `<li>${x}</li>`).join("")}</ul></div>`;
 }
 
+function sigAttr(s, k) {                                           // dot on the strip for hours with a winter-weather signal
+  const g = winterSignals(s, k);
+  return g.length ? ` data-sig="${g.some(x => x.level === "alert") ? "alert" : "watch"}"` : "";
+}
+
 function renderStrip() {
   const s = cur().series, N = S.times.length, times = dispTimes();
   const runs = [];                                                  // consecutive wet hours with the same type
@@ -151,30 +156,165 @@ function renderStrip() {
   const one = r => `<b>${PT[r.code]}</b> ${span(r)} (${r.code === "SN" ? n1(r.sn, 1) + " in snow" : n1(r.q, 2) + " in liquid"})`;
   const sum = !runs.length ? "No precipitation in this forecast window." : runs.slice(0, 4).map(one).join("  ·  ") + (runs.length > 4 ? "  ·  …" : "");
   $("strip").innerHTML = `<p class="stripsum">${sum}</p><div class="cells">` +
-    s.t2.map((_, k) => `<button class="${wet(s, k) ? s.ptype[k] : ""}${k === S.i ? " cur" : ""}" data-k="${k}" title="${fFull(times[k])}: ${wet(s, k) ? PT[s.ptype[k]] : "dry"}" aria-label="${fFull(times[k])}">${N <= 40 && wet(s, k) ? s.ptype[k] : ""}</button>`).join("") +
+    s.t2.map((_, k) => `<button class="${wet(s, k) ? s.ptype[k] : ""}${k === S.i ? " cur" : ""}" data-k="${k}"${sigAttr(s, k)} title="${fFull(times[k])}: ${wet(s, k) ? PT[s.ptype[k]] : "dry"}" aria-label="${fFull(times[k])}">${N <= 40 && wet(s, k) ? s.ptype[k] : ""}</button>`).join("") +
     `</div><div class="ticks">${times.map((d, k) => `<span>${k % 3 === 0 ? (d.getHours() === 0 ? DOW[d.getDay()] + " " : "") + fHour(d) : ""}</span>`).join("")}</div>` +
     `<div class="stripleg">${["SN", "PL", "ZR", "RA"].map(k => `<span><span class="sw" style="background:var(--${k.toLowerCase()})"></span>${PT[k]}</span>`).join("")}<span><span class="sw" style="background:#2a2e34"></span>Dry</span></div>`;
   $("strip").querySelectorAll(".cells button").forEach(b => b.onclick = () => { stop(); setHour(+b.dataset.k); });
 }
 
-function renderInset(i, prof) {
-  const s = cur().series, w = wet(s, i), fr = [["sn", s.f_sn[i]], ["pl", s.f_pl[i]], ["zr", s.f_zr[i]], ["ra", s.f_ra[i]]];
-  const r = (a, b, hl) => `<div class="inrow${hl ? " hl" : ""}"><span>${a}</span><b>${b}</b></div>`;
-  const fz = freezingLevelAgl(prof), dgSat = s.dgz_depth[i] > 0 ? Math.round(100 * s.dgz_sat[i] / s.dgz_depth[i]) : null;
-  $("inset").innerHTML = `<div class="ptitle">Winter precip inset</div>` +
+/* ---- winter weather signals: what is favorable right now, each with a tooltip saying what it means, the current numbers and the rule of thumb */
+const TIPS = [];
+const tipAttr = html => { TIPS.push(html); return `data-tip="${TIPS.length - 1}" tabindex="0"`; };
+const tip = (title, what, now, rule) => `<b class="t">${title}</b><p>${what}</p>` + (now ? `<p><span class="k">Now:</span> ${now}</p>` : "") + (rule ? `<p><span class="k">Rule of thumb:</span> ${rule}</p>` : "");
+const KT_MPH = 1.15078;
+
+function flashFreeze(s, i) {                                         // wet ground now (or just before), then a fast fall through 0 °C
+  const N = s.t2.length; let past = 0;
+  for (let k = Math.max(0, i - 6); k <= i; k++) past += s.qpf[k] || 0;
+  if (past < 0.03 || s.t2[i] == null || s.t2[i] <= 1) return null;
+  for (let k = i + 1; k <= Math.min(N - 1, i + 6); k++) if (s.t2[k] != null && s.t2[k] <= 0 && s.t2[i] - s.t2[k] >= 4) return { hrs: k - i, from: s.t2[i], to: s.t2[k], rain: past };
+  return null;
+}
+
+function winterSignals(s, i) {
+  const out = [], w = wet(s, i), t2 = s.t2[i], tw = s.tw2[i], code = s.ptype[i];
+  const add = (id, level, ic, title, val, html) => out.push({ id, level, ic, title, val, html });
+  const depth = s.dgz_depth[i] || 0, sat = depth > 0 ? s.dgz_sat[i] / depth : 0, om = s.dgz_om[i];
+  const snowy = w && s.f_sn[i] >= 40, qpf = s.qpf[i] || 0, sn = s.snow_cobb[i] || 0, slr = s.slr_cobb[i], g = s.gust[i];
+  const cold = t2 != null && t2 <= 3;
+
+  if (s.ssp && s.ssp[i] != null && s.ssp[i] >= 1 && tw != null && tw <= 2)
+    add("ssp", s.ssp[i] >= 2 ? "alert" : "watch", "≋", "Snow squall setup", `SNSQ ${n1(s.ssp[i], 1)}`,
+      tip("Snow squall setup", "Moist air, an unstable low-level layer and a strong wind line up for a short, intense burst of snow with sudden whiteout visibility, typically along or just ahead of a cold front.",
+        `0–2 km mean RH ${n1(s.ssp_rh[i], 0)}%, θe change over 2 km ${n1(s.ssp_dte[i], 1)} K (negative is unstable), mean wind ${n1(s.ssp_wind[i], 1)} m/s, so the Snow Squall Parameter is ${n1(s.ssp[i], 1)}.`,
+        "Values near or above 1 are used as the favorable level; no official cutoff is published with the formula (Banacos et al. 2014). It is very sensitive to the lapse rate: 1 K of θe change shifts it by about 25%. Squalls are narrow and brief, so a 3 km model can miss one or put it tens of miles off."));
+  if (snowy && depth >= 800 && sat >= 0.7)
+    add("dgz", om != null && om <= -10 ? "alert" : "watch", "❄", om != null && om <= -10 ? "Strong lift in snow growth zone" : "Efficient snow growth", `${ftk(depth)} ft deep`,
+      tip("Snow growth zone", "The −12 to −18 °C layer is where ice crystals grow fastest into large dendrites. When it is deep, nearly saturated and has rising air, snow falls efficiently and heavily.",
+        `${ftk(depth)} ft deep, ${Math.round(sat * 100)}% saturated, mean RH ${n1(s.dgz_rh[i], 0)}%, omega ${n1(om, 0)} µb/s (negative is rising air).`,
+        "Deep (about 800 m or more), at least 70% saturated, with omega of −10 µb/s or stronger is the setup for banded, high-ratio snow."));
+  if (snowy && sn >= 0.5)
+    add("rate", sn >= 1 ? "alert" : "watch", "❄", sn >= 1 ? "Heavy snow rate" : "Moderate snow rate", `${n1(sn, 1)} in/h`,
+      tip("Snowfall rate", "Hourly liquid precipitation multiplied by the Cobb snow-to-liquid ratio and the share of precipitation that is snow.",
+        `${n1(qpf, 2)} in liquid × ${n1(slr, 0)}:1 ratio × ${s.f_sn[i]}% snow = ${n1(sn, 2)} in this hour.`,
+        "1 in/h or more cuts visibility and makes roads hard to keep clear; 0.5 in/h is moderate. Model liquid amounts are the largest uncertainty."));
+  if (snowy && slr >= 15 && sn >= 0.05)
+    add("fluffy", "watch", "❄", "Light, fluffy snow", `${n1(slr, 0)}:1`,
+      tip("High snow-to-liquid ratio", "Cold air and a well-placed snow growth zone give low-density flakes. Snow piles up faster than the liquid suggests, blows and drifts easily, and is light to shovel.",
+        `Cobb ratio ${n1(slr, 0)}:1, Kuchera ${n1(s.slr_kuch[i], 0)}:1.`, "Average is about 10:1; 15:1 and up is fluffy."));
+  if (snowy && slr != null && slr <= 9 && tw != null && tw >= -1.5 && qpf >= 0.05)
+    add("wet", "watch", "❄", "Heavy, wet snow", `${n1(slr, 0)}:1`,
+      tip("Heavy, wet snow", "Snow near 0 °C is dense and sticky. It clings to branches and wires, so damage to trees and power lines is more likely than the inches of snow alone suggest.",
+        `Wet bulb ${T(tw)}, ratio ${n1(slr, 0)}:1, ${n1(qpf, 2)} in liquid this hour.`, "Ratio under about 9:1 with a surface wet bulb near freezing."));
+  if (w && (code === "ZR" || s.f_zr[i] >= 30) && qpf >= 0.01)
+    add("zr", "alert", "⚠", "Freezing rain risk", `${n1(qpf, 2)} in/h`,
+      tip("Freezing rain", "Rain that freezes on contact with surfaces at or below 0 °C, coating trees, wires, bridges and roads in glaze. Elevated objects start to ice at 0 °C; roads at about −2 °C (NOAA JetStream).",
+        `Surface ${T(t2)}, wet bulb ${T(tw)}, ${n1(qpf, 2)} in liquid this hour, freezing-rain share ${s.f_zr[i]}%.`,
+        "Ice storm warnings are often issued for 0.25 in or more of ice. A cold layer under 500 m deep below a warm layer favors freezing rain (Haby); deeper favors sleet."));
+  if (w && (code === "PL" || s.f_pl[i] >= 30))
+    add("pl", "watch", "⚠", "Sleet", `${s.f_pl[i]}%`,
+      tip("Sleet (ice pellets)", "Snow that melts in a warm layer aloft then refreezes in a deep enough cold layer near the ground. It bounces, piles up like sand and makes roads slick, with less tree and wire damage than freezing rain.",
+        `Sleet share ${s.f_pl[i]}%, cold layer at the surface ${s.cold_depth[i] == null ? "none" : ftk(s.cold_depth[i]) + " ft"}, refreeze energy ${n1(s.re_sfc[i], 0)} J/kg.`, "Cold layer deeper than about 500 m under a warm nose favors sleet (Haby)."));
+  if (w && s.f_ra[i] >= 15 && s.f_sn[i] + s.f_pl[i] + s.f_zr[i] >= 15)
+    add("mix", "watch", "◐", "Mixed signal: rain and winter precip", `rain ${s.f_ra[i]}% / wintry ${s.f_sn[i] + s.f_pl[i] + s.f_zr[i]}%`,
+      tip("Close to the rain–snow line", "The sounding is near the thresholds, so a degree or two of model error, a valley cold pool, or heavy precipitation cooling the column as it melts can flip the type.",
+        `Surface ${T(t2)}, wet bulb ${T(tw)}; Bourgouin ${PT[code]}, rule of thumb ${PT[s.rule[i]]}, model flag ${s.mptype[i] ? PT[s.mptype[i]] : "none"}.`, "Treat the type as uncertain when the methods disagree or the surface wet bulb is within about 1 °C of freezing."));
+  if (w && cold && s.cape[i] != null && (s.cape[i] >= 50 || (s.thetae_d[i] > 0 && s.lapse75[i] >= 7)))
+    add("conv", s.cape[i] >= 100 ? "alert" : "watch", "⚡", s.cape[i] >= 100 ? "Thundersnow possible" : "Elevated instability: snow bursts", `${n1(s.cape[i], 0)} J/kg`,
+      tip("Elevated instability", "Unstable air above the cold surface layer can produce embedded convection: heavy bursts of snow, enhanced banding and sometimes thundersnow. In the Banacos snow squall study, the presence of even small CAPE best separated squalls from non-squalls.",
+        `Elevated CAPE ${n1(s.cape[i], 0)} J/kg, θe 700 minus 500 hPa ${n1(s.thetae_d[i], 1)} K (positive is unstable), 700–500 hPa lapse rate ${n1(s.lapse75[i], 1)} °C/km.`,
+        "CAPE of 50 J/kg or more, or a 700–500 hPa lapse rate of 7 °C/km or more with θe falling with height."));
+  const ff = flashFreeze(s, i);
+  if (ff)
+    add("ff", "alert", "⚠", "Flash freeze", `${T(ff.from)} → ${T(ff.to)} in ${ff.hrs} h`,
+      tip("Flash freeze", "Temperature drops through 0 °C soon after wet weather, so standing water and wet roads can ice over quickly with little warning.",
+        `Surface falls from ${T(ff.from)} to ${T(ff.to)} within ${ff.hrs} h, with ${n1(ff.rain, 2)} in of liquid in the last 6 h.`,
+        "Flagged when at least 0.03 in fell in the last 6 h and the surface drops 4 °C (7 °F) or more to 0 °C or below within 6 h."));
+  if (snowy && g != null && g >= 25)
+    add("blow", g >= 30 ? "alert" : "watch", "≈", "Blowing snow, low visibility", `gust ${n1(g, 0)} kt (${n1(g * KT_MPH, 0)} mph)`,
+      tip("Blowing snow", "Strong wind lifts falling and fallen snow, cutting visibility and drifting snow across roads.",
+        `Sustained ${n1(s.wspd[i], 0)} kt, gusts ${n1(g, 0)} kt (${n1(g * KT_MPH, 0)} mph).`,
+        "Blizzard conditions need sustained wind or frequent gusts of 35 mph (30 kt) or more with visibility under ¼ mile for 3 hours (NWS). Model gusts are a rough guide."));
+  return out.sort((a, b) => (b.level === "alert") - (a.level === "alert"));
+}
+
+function renderSignals(list) {
+  $("signals").innerHTML = list.length
+    ? list.map(g => `<button type="button" class="sig ${g.level}" ${tipAttr(g.html)}><span class="ic" aria-hidden="true">${g.ic}</span>${g.title}<span class="sv">${g.val}</span></button>`).join("")
+    : `<span class="none">No winter-weather signals this hour. Hover or tap any label below for what it means.</span>`;
+}
+
+function wireTips() {
+  const box = document.createElement("div");
+  box.id = "tip2"; box.hidden = true; box.setAttribute("role", "tooltip"); document.body.appendChild(box);
+  let pinned = null;
+  const target = e => e.target.closest && e.target.closest("[data-tip]");
+  const show = el => {
+    box.innerHTML = TIPS[+el.dataset.tip] || ""; box.hidden = false;
+    const r = el.getBoundingClientRect(), bw = box.offsetWidth, bh = box.offsetHeight;
+    let y = r.bottom + 6; if (y + bh > innerHeight - 8) y = Math.max(8, r.top - bh - 6);
+    box.style.left = Math.min(Math.max(8, r.left), innerWidth - bw - 8) + "px"; box.style.top = y + "px";
+  };
+  document.addEventListener("mouseover", e => { const el = target(e); if (el) show(el); });
+  document.addEventListener("mouseout", e => { if (target(e)) { box.hidden = true; pinned = null; } });
+  document.addEventListener("focusin", e => { const el = target(e); if (el) show(el); });
+  document.addEventListener("focusout", () => { box.hidden = true; });
+  document.addEventListener("click", e => {                         // touch: tap to show, tap again to hide
+    const el = target(e);
+    if (!el) { box.hidden = true; pinned = null; return; }
+    if (pinned === el && !box.hidden) { box.hidden = true; pinned = null; } else { show(el); pinned = el; }
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
+}
+
+/* ---- the winter diagnostics board under the Skew-T */
+function renderWDiag(i, prof) {
+  const s = cur().series, w = wet(s, i), fz = freezingLevelAgl(prof);
+  const fr = [["sn", s.f_sn[i]], ["pl", s.f_pl[i]], ["zr", s.f_zr[i]], ["ra", s.f_ra[i]]];
+  const row = (label, value, tipHtml, flag) => `<div class="wrow"><span ${tipHtml ? tipAttr(tipHtml) : ""}>${label}</span><b>${value}${flag ? `<i class="dot ${flag}" aria-label="favorable for winter weather"></i>` : ""}</b></div>`;
+  const chip = code => `<span class="chip ${w && code ? code : "none"}">${w && code ? PT[code] : "Dry"}</span>`;
+  const me = (s.me_sfc[i] || 0) + (s.me_elev[i] || 0), dgSat = s.dgz_depth[i] > 0 ? Math.round(100 * s.dgz_sat[i] / s.dgz_depth[i]) : null;
+  const hasSsp = s.ssp && s.ssp[i] != null, sspCold = hasSsp && s.tw2[i] != null && s.tw2[i] <= 2;
+
+  const sec1 = `<div class="wsec"><h3>Surface and Precip Type</h3>` +
     `<div class="pbar" style="opacity:${w ? 1 : .35}">${fr.map(([k, v]) => v > 0 ? `<i class="${k}" style="width:${v}%">${v >= 14 ? PT[k.toUpperCase()] + " " + v + "%" : ""}</i>` : "").join("")}</div>` +
-    `<div class="mono">` +
-    r("Sfc T / Td / Tw", `${T(s.t2[i])} / ${T(s.td2[i])} / ${T(s.tw2[i])}`) +
-    r("Freezing level", fz == null ? "none above ground" : `${ftk(fz)} ft AGL`) +
-    r("Wet-bulb zero", s.wbz[i] == null ? "none (Tw > 0 °C)" : `${ftk(s.wbz[i])} ft AGL`) +
-    r("Warm nose", s.nose_t[i] == null ? "none" : `${T(s.nose_t[i], 1)}, ${ftk(s.nose_d[i])} ft deep`) +
-    r("Cold layer at sfc", s.cold_depth[i] == null ? "none" : `${ftk(s.cold_depth[i])} ft`) +
-    r("Melt / refreeze energy", `${n1((s.me_sfc[i] || 0) + (s.me_elev[i] || 0), 0)} / ${n1(s.re_sfc[i], 0)} J/kg`, true) +
-    r("Snow growth zone", s.dgz_depth[i] > 0 ? `${ftk(s.dgz_depth[i])} ft, ${dgSat}% sat` : "none") +
-    r("Cloud top", s.cldtop[i] == null ? "–" : T(s.cldtop[i])) +
-    r("T 925 / 850 / 700 hPa", [s.t925[i], s.t850[i], s.t700[i]].map(v => v == null ? "–" : T(v)).join(" / ")) +
-    r("PWAT / low-level jet", `${n1(s.pwat[i], 2)} in / ${n1(s.llj[i], 0)} kt`) +
-    `</div>`;
+    `<div class="verdict"><span ${tipAttr(tip("Three type methods", "Bourgouin: revised energy method on the wet-bulb profile (Birk et al. 2021). Rule of thumb: Haby cold-layer depth rules. Model flag: the model's own categorical precipitation type.", null, "When all three agree, confidence is higher."))}>Bourgouin</span>${chip(s.ptype[i])} Rule ${chip(s.rule[i])} Model ${chip(s.mptype[i])}</div>` +
+    row("Surface T / Td / Tw", `${T(s.t2[i])} / ${T(s.td2[i])} / ${T(s.tw2[i])}`, tip("Surface temperature, dew point, wet bulb", "The wet bulb is the temperature falling precipitation cools toward as it evaporates. It is the better guide to type than air temperature.", null, "A surface wet bulb at or below 0 °C favors snow even with air a degree or two above freezing; freezing rain needs sub-freezing surfaces.")) +
+    row("Wind / gust", `${n1(s.wspd[i], 0)} / ${s.gust[i] == null ? "–" : n1(s.gust[i], 0)} kt`, null) +
+    row("Liquid / reflectivity", `${n1(s.qpf[i], 2)} in/h · ${s.refc[i] == null ? "–" : s.refc[i] + " dBZ"}`, tip("Precipitation this hour", "Model liquid-equivalent precipitation for the hour and composite radar reflectivity. Type and snow numbers are only meaningful when precipitation is falling.", null, "Reflectivity under about 10 dBZ and no liquid is treated as dry.")) + `</div>`;
+
+  const sec2 = `<div class="wsec"><h3>Melting and Freezing</h3>` +
+    row("Freezing level", fz == null ? "none above ground" : `${ftk(fz)} ft AGL`, tip("Freezing level", "Height above ground where the air temperature crosses 0 °C. Snow falling through air above 0 °C begins to melt.", null, null)) +
+    row("Wet-bulb zero", s.wbz[i] == null ? "none (Tw > 0 °C)" : `${ftk(s.wbz[i])} ft AGL${s.wbz_hi[i] != null && Math.abs(s.wbz_hi[i] - s.wbz[i]) > 30 ? ` / ${ftk(s.wbz_hi[i])}` : ""}`, tip("Wet-bulb zero height", "Height above ground where the wet bulb falls to 0 °C (lowest, then highest if different). Birk et al. use the highest one.", null, "None means the wet bulb is above freezing everywhere, so snow cannot survive.")) +
+    row("Warm nose", s.nose_t[i] == null ? "none" : `${T(s.nose_t[i], 1)}, ${ftk(s.nose_d[i])} ft deep`, tip("Warm nose", "A layer above 0 °C aloft with sub-freezing air below it. It melts snow that falls through it.", null, "The warmer and deeper it is, the more completely snow melts."), s.nose_t[i] != null && w && s.nose_t[i] > 0 ? "watch" : "") +
+    row("Warm-layer mean wet bulb", stewartKing(s.warm_tw[i]), tip("Stewart and King warm-layer wet bulb", "The mean wet bulb of the warm layer sets how far snow melts.", null, "Under 1 °C: partial melt and refreeze; 1–3 °C: partial melting, usually sleet; over 3–4 °C: melts completely.")) +
+    row("Cold layer at surface", s.cold_depth[i] == null ? "whole column" : `${ftk(s.cold_depth[i])} ft`, tip("Cold layer at the surface", "Depth of sub-freezing air at the ground beneath a warm nose.", null, "Under about 500 m (1,640 ft): freezing rain. Deeper: sleet (Haby)."), s.cold_depth[i] > 0 && s.cold_depth[i] < 500 && s.nose_t[i] != null && w ? "alert" : "") +
+    row("Melt energy / refreeze energy", `${n1(me, 0)} / ${n1(s.re_sfc[i], 0)} J/kg`, tip("Melt and refreeze energy", "Energy in the profile that melts snow (warm nose) or refreezes it near the ground (Birk et al. 2021).", null, "Snow usually survives with melt energy under 9.4 J/kg and almost never above 25.3 J/kg.")) + `</div>`;
+
+  const sec3 = `<div class="wsec"><h3>Snow Growth and Ratio</h3>` +
+    row("Snow growth zone", s.dgz_depth[i] > 0 ? `${ftk(s.dgz_depth[i])} ft, ${dgSat}% sat` : "none", tip("Snow growth zone", "The −12 to −18 °C layer where crystals grow fastest.", null, "Deep and nearly saturated is best."), s.dgz_depth[i] >= 800 && dgSat >= 70 && s.f_sn[i] >= 40 ? "watch" : "") +
+    row("Zone mean RH / omega", s.dgz_depth[i] > 0 ? `${n1(s.dgz_rh[i], 0)}% / ${n1(s.dgz_om[i], 0)} µb/s` : "–", tip("Lift in the snow growth zone", "Omega is vertical motion; negative is rising air, which makes snow.", null, "−10 µb/s or stronger means strong lift."), s.dgz_om[i] != null && s.dgz_om[i] <= -10 && s.f_sn[i] >= 40 ? "alert" : "") +
+    row("Cloud top", s.cldtop[i] == null ? "–" : `${T(s.cldtop[i])}`, tip("Cloud-top temperature", "Whether the cloud is cold enough to hold ice.", null, "Warmer than about −4 °C almost never has ice without seeding; about 75% hold some ice at −14 °C; nearly all by −18 °C (Stewart and King)."))  +
+    row("Ratio Cobb / Kuchera / Wakefield", s.f_sn[i] < 5 ? "not snow" : `${n1(s.slr_cobb[i], 0)} / ${n1(s.slr_kuch[i], 0)} / ${n1(s.slr_kakq[i], 0)} : 1`, tip("Snow-to-liquid ratio", "Inches of snow per inch of liquid by three methods: Cobb (layer by layer), Kuchera (warmest layer below 500 hPa) and Wakefield 850–700 hPa thickness.", null, "About 10:1 is average; 15:1 and up is fluffy; under 9:1 is wet snow."), s.f_sn[i] >= 40 && s.slr_cobb[i] >= 15 ? "watch" : "") +
+    row("Snow this hour (Cobb)", `${n1(s.snow_cobb[i], 2)} in`, null) +
+    row("Snow so far (Cobb)", `${n1(cumul(s, "snow_cobb")[i], 1)} in`, tip("Snow so far", "Running total of Cobb-ratio snowfall from the start of this forecast window to the selected hour.", null, null)) + `</div>`;
+
+  const sec4 = `<div class="wsec"><h3>Snow Squall and Instability</h3>` +
+    row("Snow Squall Parameter", hasSsp ? `<span class="big">${n1(s.ssp[i], 1)}</span>${sspCold ? "" : " (too warm for snow)"}` : "–", tip("Snow Squall Parameter (SNSQ)", "Combines 0–2 km relative humidity, 0–2 km potential instability (θe falling with height) and 0–2 km mean wind: ((RH − 60%) / 15%) × ((4 − 2 km Δθe) / 4) × (wind / 9 m/s). Banacos et al. 2014; used by SPC and NWS.", hasSsp ? `${n1(s.ssp[i], 2)}` : null, "Near or above 1 is favorable for snow squalls. Here the RH and instability terms are floored at zero."), sspCold && s.ssp[i] >= 2 ? "alert" : sspCold && s.ssp[i] >= 1 ? "watch" : "") +
+    row("0–2 km mean RH", hasSsp ? `${n1(s.ssp_rh[i], 0)}%` : "–", tip("0–2 km relative humidity", "Moisture in the lowest 2 km above ground.", null, "The RH term is zero at 60% and reaches 1 at 75%.")) +
+    row("θe change over 2 km", hasSsp ? `${n1(s.ssp_dte[i], 1)} K` : "–", tip("Low-level potential instability", "Equivalent potential temperature at 2 km minus at the ground. Negative means θe falls with height: potentially unstable.", null, "The term is 1 at 0 K, 2 at −4 K, and zero at +4 K or more."), hasSsp && s.ssp_dte[i] < 0 ? "watch" : "") +
+    row("0–2 km mean wind", hasSsp ? `${n1(s.ssp_wind[i], 1)} m/s (${n1(s.ssp_wind[i] / 0.514444, 0)} kt)` : "–", tip("Low-level wind", "Mean wind speed in the lowest 2 km. Squalls need strong wind to organize into lines.", null, "The term is 1 at 9 m/s (17.5 kt).")) +
+    row("Elevated CAPE", `${n1(s.cape[i], 0)} J/kg`, tip("Elevated CAPE", "Instability for a parcel lifted from the top of the surface cold layer.", null, "50 J/kg or more can support convective snow bursts; 100 J/kg or more, thundersnow."), s.cape[i] >= 100 ? "alert" : s.cape[i] >= 50 ? "watch" : "") +
+    row("θe 700 − 500 hPa", s.thetae_d[i] == null ? "–" : `${n1(s.thetae_d[i], 1)} K`, tip("Mid-level potential instability", "Positive means θe falls with height between 700 and 500 hPa: conditionally unstable, which favors banding and convective snow.", null, null), s.thetae_d[i] > 0 ? "watch" : "") +
+    row("700–500 hPa lapse rate", s.lapse75[i] == null ? "–" : `${n1(s.lapse75[i], 1)} °C/km`, tip("Mid-level lapse rate", "Temperature drop with height between 700 and 500 hPa.", null, "7 °C/km or more is steep for winter."), s.lapse75[i] >= 7 ? "watch" : "") + `</div>`;
+
+  const sec5 = `<div class="wsec"><h3>Moisture and Dynamics</h3>` +
+    row("Precipitable water / IVT", `${n1(s.pwat[i], 2)} in / ${n1(s.ivt[i], 0)} kg/m/s`, tip("Moisture supply", "Precipitable water is the water in the column; IVT is the moisture transported by wind (integrated vapor transport).", null, "IVT of 250 kg/m/s or more is atmospheric-river-like transport."), s.ivt[i] >= 250 ? "watch" : "") +
+    row("Low-level jet", `${n1(s.llj[i], 0)} kt at ${ftk(s.llj_agl[i])} ft`, tip("Low-level jet", "The strongest wind below 700 hPa. It feeds moisture and warm air into a system.", null, null)) +
+    row("Surface–850 hPa shear", `${n1(s.shear_sfc_850[i], 0)} kt`, null) +
+    row("T 925 / 850 / 700 hPa", [s.t925[i], s.t850[i], s.t700[i]].map(v => v == null ? "–" : T(v)).join(" / "), tip("Standard-level temperatures", "Air temperature at about 2,500, 5,000 and 10,000 ft.", null, "850 hPa at −10 °C or colder is typical of the fluffy-snow regime; above 0 °C means rain or melting.")) +
+    row("Thickness 1000–850 / 850–700", `${n1(s.thk_1000_850[i], 0)} / ${n1(s.thk_850_700[i] == null ? null : s.thk_850_700[i] / 10, 0)} dm`, tip("Layer thickness", "Depth of the layer between two pressure levels; it grows with the mean temperature of the layer.", null, "Low values mean a cold layer; the Wakefield snow ratio uses 850–700 hPa thickness.")) + `</div>`;
+  $("wdiag").innerHTML = sec1 + sec2 + sec3 + sec4 + sec5;
 }
 
 function renderSounding() {
@@ -184,12 +324,15 @@ function renderSounding() {
   const fzl = freezingLevelAgl(prof0);
   if (fzl != null) marks.push({ p: pAtZ(prof0, fzl), label: `0 °C  ${ftk(fzl)} ft`, color: cssVar("--freeze") });
   if (ser.wbz[i] != null && wet(ser, i)) marks.push({ p: pAtZ(prof0, ser.wbz[i]), label: `Wet-bulb 0 °C  ${ftk(ser.wbz[i])} ft`, color: cssVar("--tw") });
-  renderBanner(i, prof0); renderStrip(); renderInset(i, prof0);
+  TIPS.length = 0;
+  const sigs = winterSignals(ser, i);
+  renderBanner(i, prof0); renderSignals(sigs); renderStrip(); renderWDiag(i, prof0);
+  $("hodopanel").hidden = !S.hodo; $("sharp").classList.toggle("withhodo", S.hodo);
   drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1), marks });
   $("skleg").innerHTML = compare
     ? series.map(s => `<span><i style="border-color:${s.color}"></i>${s.label}</span>`).join("") + `<span><i class="dash" style="border-color:var(--ink)"></i>Dew point</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone</span>`
     : `<span><i style="border-color:var(--t)"></i>Temperature</span><span><i style="border-color:var(--td)"></i>Dew point</span><span><i class="dot" style="border-color:var(--tw)"></i>Wet bulb</span><span><span class="sw" style="background:var(--warm);opacity:.4"></span>Above 0 °C</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone (−12 to −18 °C)</span>`;
-  drawHodograph($("hodo"), series[0].prof, {});
+  if (S.hodo) drawHodograph($("hodo"), series[0].prof, {});
   renderDiag(i);
   renderChecklist(i);
 }
@@ -215,7 +358,7 @@ function renderDiag(i) {
   const fr = { SN: s.f_sn[i], PL: s.f_pl[i], ZR: s.f_zr[i], RA: s.f_ra[i] };
   const mlabel = s.mptype[i] ? PT[s.mptype[i]] : "none flagged";
   const chip = (code) => `<span class="chip ${wetNow && code ? code : "none"}">${wetNow && code ? PT[code] : "Dry"}</span>`;
-  let h = `<div class="cardhead"><h2>Winter Diagnostics</h2><span class="hint">${S.view === "compare" ? "Blend shown" : ""}</span></div>`;
+  let h = `<div class="cardhead"><h2>Detailed Diagnostics</h2><span class="hint">${S.view === "compare" ? "Blend shown" : ""}</span></div>`;
   h += `<div class="dsec"><h3>Precipitation Type</h3>` +
     ptKeys.map(k => `<div class="ptbar"><span>${PT[k]}</span><div class="bar"><i style="width:${fr[k] || 0}%;background:var(--${k.toLowerCase()});opacity:${wetNow ? 1 : .35}"></i></div><b>${fr[k] == null ? "–" : fr[k] + "%"}</b></div>`).join("") +
     `<div class="verdict"><span class="lab">Bourgouin</span>${chip(s.ptype[i])}<span class="lab">Rule of Thumb</span>${chip(s.rule[i])}<span class="lab">Model Flag</span>${chip(s.mptype[i])}</div>` +
@@ -428,6 +571,11 @@ async function init() {
   };
   $("csv").onclick = downloadCSV;
   applyTheme(getTheme());
+  try { S.hodo = localStorage.getItem("hodo") === "1"; } catch (e) { /* storage unavailable */ }
+  $("hodoOpt").checked = S.hodo;
+  $("hodoOpt").onchange = e => { S.hodo = e.target.checked; try { localStorage.setItem("hodo", S.hodo ? "1" : "0"); } catch (err) { /* storage unavailable */ } renderAll(); };
+  wireTips();
+  let rz, lastW = innerWidth; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth !== lastW) { lastW = innerWidth; if (S.st && S.tab === "sounding") renderAll(); } }, 150); });   // width changes only: mobile toolbars change the height while scrolling
   $("theme").onclick = () => { const t = getTheme() === "dark" ? "light" : "dark"; try { localStorage.setItem("theme", t); } catch (e) { /* storage unavailable */ } applyTheme(t); renderAll(); };
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderAll(); });
   document.addEventListener("keydown", e => { if (e.target.tagName === "SELECT") return; if (e.key === "ArrowRight") setHour(S.i + 1); if (e.key === "ArrowLeft") setHour(S.i - 1); });

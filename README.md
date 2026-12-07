@@ -6,7 +6,7 @@ An interactive, BUFKIT-style sounding viewer for winter weather. A Python job do
 
 | Tab | What it shows |
 |---|---|
-| **Sounding** | Skew-T log-P with the blended (or HRRR, RRFS, or all three overlaid) profile, dew point, wet bulb, warm layers shaded, snow growth zone (−12 to −18 °C) band, saturation bar, wind barbs, hover readout, hodograph, and a Winter Diagnostics panel plus a checklist of sounding rules of thumb |
+| **Sounding** | A SHARPPy-style screen: a big surface precip-type banner with the reason, winter-weather signal chips (snow squall setup, snow growth, heavy or wet snow, freezing rain, sleet, mixed signal, thundersnow, flash freeze, blowing snow) with explanatory tooltips, a clickable per-hour type strip, a full-width Skew-T (blend, HRRR, RRFS or all overlaid) with freezing level and wet-bulb zero marked, and a Winter Diagnostics board beneath it. The hodograph is off by default (Options → Show hodograph) |
 | **Time–Height** | Relative humidity, rising-air (ω) contours, 0 °C and snow-growth-zone isotherms, wind barbs; click a time to open its sounding |
 | **Meteogram** | 2 m temperature / wet bulb / dew point, precipitation-type strip and liquid precipitation, hourly and cumulative snowfall (Cobb, Kuchera, 10:1), wind and gust, 925/850/700 hPa temperature, snow growth zone depth |
 | **Hourly Table** | BUFKIT-style text table with CSV download |
@@ -19,6 +19,7 @@ Controls: station, model view (blend / compare all / HRRR / RRFS), **blend weigh
 * **Precipitation type**: revised Bourgouin method on the wet-bulb profile (Birk et al. 2021): surface melt, elevated melt and surface refreeze energies, plus ice-nucleation probability. Compared with a rule-of-thumb type (Haby; NOAA JetStream) and the models' own categorical flags.
 * **Melt-layer checks**: warm-nose depth and maximum temperature, Stewart and King warm-layer wet bulb, cold-layer depth, wet-bulb zero (lowest and highest), warmest temperature above 1 km.
 * **Snow**: snow growth zone depth, saturation, mean RH and ω; Cobb-style, Kuchera and Wakefield 850–700 hPa thickness snow-to-liquid ratios; hourly and cumulative snow (liquid × ratio × snow share of the type diagnosis).
+* **Snow Squall Parameter** (Banacos et al. 2014; SPC/NWS): 0–2 km RH, θe change over 2 km and 0–2 km mean wind, with the three terms shown separately.
 * **Column**: precipitable water, integrated vapor transport, 1000–850 and 850–700 hPa thickness, low-level jet, surface–850 hPa shear, θe 700–500 hPa, elevated CAPE (parcel lifted from the top of the inversion).
 * **Checklist** drawing on [Haby](https://www.theweatherprediction.com/habyhints/167/), [NOAA JetStream](https://www.noaa.gov/jetstream/upperair/skewt_samples), [Skew-T precipitation type diagnostics](https://wasatchweatherweenies.blogspot.com/2026/11/skew-t-precipitation-type-diagnostics.html), the [WPC winter weather slides](https://www.wpc.ncep.noaa.gov/research/snow2a/snow2a.pdf) and the [weather.us guidelines](https://blog.weather.us/guidelines-for-determining-winter-precip-types/).
 

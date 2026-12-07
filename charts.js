@@ -91,6 +91,14 @@ function moistLapse(tk, p) {                   // saturated-adiabatic dT/dp (K/h
 /* series: [{label, color, prof, dash:{t,td,tw}, widthT}]  mode: "single" uses the classic red/green/blue colours, "compare" the model colours. */
 function drawSkewT(container, series, opts) {
   container.querySelectorAll("svg").forEach(s => s.remove());
+  // Size the plot to the space it has: the full container width, with a height that fits the screen. Wider plots show a wider temperature range.
+  const cw = container.clientWidth || (container.parentElement && container.parentElement.clientWidth) || 900;
+  const hmax = Math.max(460, Math.min(680, (window.innerHeight || 800) - 330));
+  SK.W = Math.max(200, cw - SK.L - SK.R);
+  SK.H = cw < 700 ? Math.round(clamp(SK.W * 1.5, 340, hmax)) : hmax;
+  SK.sx = clamp(SK.W / 62, 3.5, 20);
+  SK.tRange = SK.W / SK.sx; SK.tMin = -40;
+  SK.skew = clamp(0.88 * SK.sx / 8.4, 0.5, 1.15);
   const svg = svgEl("svg", { viewBox: `0 0 ${SK.L + SK.W + SK.R} ${SK.T + SK.H + SK.B}`, class: "chart skewt", role: "img",
     "aria-label": "Skew-T log-P sounding" }, container);
   const ink = cssVar("--ink"), grid = cssVar("--grid"), mute = cssVar("--mute");
@@ -103,7 +111,7 @@ function drawSkewT(container, series, opts) {
   svgEl("polygon", { points: [[-18, SK.pBot], [-18, SK.pTop], [-12, SK.pTop], [-12, SK.pBot]].map(([t, p]) => `${skX(t, p)},${skY(p)}`).join(" "),
     fill: cssVar("--dgz"), opacity: 0.16 }, g);
   // isotherms
-  for (let t = -120; t <= 50; t += 10) {
+  for (let t = -120; t <= 70; t += 10) {
     svgEl("line", { x1: skX(t, SK.pBot), y1: skY(SK.pBot), x2: skX(t, SK.pTop), y2: skY(SK.pTop),
       stroke: t === 0 ? cssVar("--freeze") : grid, "stroke-width": t === 0 ? 1.6 : 0.8 }, g);
   }
@@ -117,7 +125,7 @@ function drawSkewT(container, series, opts) {
     svgEl("path", { d, fill: "none", stroke: grid, "stroke-width": 0.7, "stroke-dasharray": "2 3" }, g);
   }
   // moist adiabats
-  for (let t0 = -20; t0 <= 30; t0 += 10) {
+  for (let t0 = -20; t0 <= 40; t0 += 10) {
     let tk = t0 + 273.15, d = `M${skX(t0, 1000).toFixed(1)},${skY(1000).toFixed(1)}`;
     for (let p = 1000; p > SK.pTop; p -= 5) {
       tk += moistLapse(tk, p) * -5; if (p % 25 === 0) d += `L${skX(tk - 273.15, p - 5).toFixed(1)},${skY(p - 5).toFixed(1)}`;
@@ -164,7 +172,7 @@ function drawSkewT(container, series, opts) {
 
   // axes labels
   [1000, 925, 850, 700, 600, 500, 400, 300].forEach(p => svgEl("text", { x: SK.L - 5, y: skY(p) + 3.5, "text-anchor": "end", class: "ax" }, svg, p));
-  for (let t = -30; t <= 20; t += 10) {
+  for (let t = -50; t <= 50; t += 10) {
     const x = skX(t, SK.pBot);
     if (x > SK.L + 6 && x < SK.L + SK.W - 6) svgEl("text", { x, y: SK.T + SK.H + 13, "text-anchor": "middle", class: "ax" }, svg, t + "°");
   }

@@ -187,3 +187,42 @@ def elevated_cape(prof, depth_hpa=250.0):
         cape += np.where(active & lfc, area, 0.0).astype(np.float32)
         b_prev = np.where(active, b, 0.0)
     return cape
+
+
+# ----------------------------------------------------------------------------------------------------- snow squall parameter
+SSP_LAYER_M = 2000.0
+
+
+def snow_squall(prof, u, v, valid_full):
+    """Snow Squall Parameter (SNSQ; Banacos et al. 2014, as used by SPC and NWS):
+
+        SNSQ = ((0-2 km mean RH - 60 %) / 15 %) * ((4 - 2 km d(theta-e)) / 4) * (0-2 km mean wind speed / 9 m/s)
+
+    RH and wind speed are averaged over the lowest 2 km above ground; d(theta-e) is theta-e at 2 km AGL minus theta-e at the ground (K, so a
+    negative value is potential instability). The published sources give no limits on the terms. Here the RH and theta-e terms are floored at
+    zero (otherwise two negative terms multiply into a false positive) and the wind term is floored at zero. u, v are in m/s.
+    Arrays are (levels, 1, stations) with the surface first; returns dict of (stations,) float arrays: ssp, ssp_rh, ssp_dte, ssp_wind.
+    """
+    z, p, t, rh = prof["z"][:, 0, :], prof["p"][:, 0, :], prof["t"][:, 0, :], prof["rh"][:, 0, :]
+    nst = z.shape[1]
+    zg = np.linspace(0.0, SSP_LAYER_M, 41)
+    out = {k: np.full(nst, np.nan, np.float32) for k in ("ssp", "ssp_rh", "ssp_dte", "ssp_wind")}
+    for s in range(nst):
+        ok = valid_full[:, 0, s] & np.isfinite(z[:, s]) & np.isfinite(t[:, s]) & np.isfinite(rh[:, s])
+        if ok.sum() < 3:
+            continue
+        za = z[ok, s] - z[0, s]
+        if za[-1] < SSP_LAYER_M:                                         # column does not reach 2 km above the ground
+            continue
+        o = np.argsort(za)
+        za = za[o]
+        at = lambda a: np.interp(zg, za, a[ok, s][o])
+        pg = np.exp(np.interp(zg, za, np.log(p[ok, s][o])))
+        tg, rg = at(t), np.clip(at(rh), 0.0, 100.0)
+        the = th.theta_e(tg, rg, pg)
+        dte = float(the[-1] - the[0])
+        spd = np.hypot(at(u[:, 0, :]), at(v[:, 0, :]))
+        rh_m, w_m = float(rg.mean()), float(spd.mean())
+        out["ssp_rh"][s], out["ssp_dte"][s], out["ssp_wind"][s] = rh_m, dte, w_m
+        out["ssp"][s] = max((rh_m - 60.0) / 15.0, 0.0) * max((4.0 - dte) / 4.0, 0.0) * max(w_m / 9.0, 0.0)
+    return out
