@@ -54,7 +54,6 @@
           </select>
         </label>
         <label class="chk"><input type="checkbox" id="tintOpt" checked> Tint cold and warm sides of 0 °C</label>
-        <label class="chk"><input type="checkbox" id="hodoOpt"> Show hodograph</label>
         <button class="btn" id="theme" type="button">Switch to light mode</button>
         <a href="#about" class="link">Method notes and references</a>
       </div>
@@ -71,28 +70,34 @@
 
 <main>
   <section id="tab-sounding" class="tabpane">
+    <div class="strip" id="strip"></div>
+    <div class="sharpwrap" id="sharpwrap">
+      <div class="sharp" id="sharp">
+        <div class="sp-title" id="sptitle"></div>
+        <div class="sp-sk" id="skewt"></div>
+        <section class="sp-box sp-hodo" aria-label="Hodograph and storm motion">
+          <div class="hodobox" id="hodo"></div>
+          <div class="hodoside" id="hodoside"></div>
+        </section>
+        <div class="sp-mid">
+          <section class="sp-box sp-insp" id="inspector" aria-label="Level readout"></section>
+          <section class="sp-box sp-fg" id="fgpanel"><div class="ptitle" id="fgtitle">Frontogenesis by level</div><div class="chartbox fgbox" id="fgchart"></div></section>
+        </div>
+        <div class="sp-bot">
+          <section class="sp-box" id="levels" aria-label="Standard levels"></section>
+          <section class="sp-box" id="kin" aria-label="Lapse rates and winds"></section>
+          <section class="sp-box" id="ptype" aria-label="Precipitation type and snow"></section>
+          <section class="sp-box" id="winter" aria-label="Winter analysis"></section>
+        </div>
+      </div>
+    </div>
     <div class="status">
       <div class="banner" id="banner"></div>
       <div class="signals" id="signals" aria-label="Winter weather signals"></div>
     </div>
-    <div class="strip" id="strip"></div>
-    <div class="ws" id="sharp">
-      <aside class="tlist" id="tlist" aria-label="Forecast hours"></aside>
-      <div class="skbox">
-        <div class="legend" id="skleg"></div>
-        <div class="chartbox" id="skewt"></div>
-      </div>
-      <div class="rightcol" id="rightcol">
-        <section class="inspector" id="inspector" aria-label="Level readout"></section>
-        <section class="params" id="wdiag" aria-label="Winter parameters"></section>
-        <div class="rtbot">
-          <div class="panel" id="fgpanel"><div class="ptitle" id="fgtitle">Frontogenesis by level</div><div class="chartbox fgbox" id="fgchart"></div><div class="fgnote" id="fgnote"></div></div>
-          <div class="panel hodopanel" id="hodopanel" hidden><div class="ptitle">Hodograph</div><div class="chartbox hodobox" id="hodo"></div></div>
-        </div>
-      </div>
-    </div>
     <details class="more">
-      <summary>Detailed diagnostics and sounding checklist</summary>
+      <summary>All winter parameters, diagnostics and sounding checklist</summary>
+      <section class="wdiag" id="wdiag" aria-label="Winter parameters"></section>
       <div class="moregrid"><div class="card" id="diag"></div><div class="card" id="checklist"></div></div>
     </details>
   </section>
@@ -133,6 +138,7 @@
 </main>
 
 <script src="charts.js"></script>
+<script src="sharp.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

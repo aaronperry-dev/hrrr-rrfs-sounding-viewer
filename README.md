@@ -1,18 +1,21 @@
 # HRRR + RRFS Winter Sounding Blender
 
-An interactive, BUFKIT-style sounding viewer for winter weather. A Python job downloads the newest **HRRR** and **RRFS** 3 km runs, pulls the model column above each station, **blends the two models**, and computes winter diagnostics. A static GitHub Pages site draws the result: Skew-T with hodograph, time–height cross section, meteogram, and an hourly table. Python is the back end (`build.py`, run by GitHub Actions); the page is plain HTML, JS and SVG with no libraries.
+An interactive, SHARPpy-style sounding viewer for winter weather. A Python job downloads the newest **HRRR** and **RRFS** 3 km runs, pulls the model column above each station, **blends the two models**, and computes winter diagnostics. A static GitHub Pages site draws the result: SHARPpy-style Skew-T and hodograph screen, time–height cross section, meteogram, and an hourly table. Python is the back end (`build.py`, run by GitHub Actions); the page is plain HTML, JS and SVG with no libraries.
 
 ## What you can do on the page
 
-The **Profile** tab is laid out like a BUFKIT / AWIPS workstation and fits on one screen:
+The **Profile** tab is a single SHARPpy-style screen (a fixed 1560 × 844 design that scales to the window; narrow windows stack the panels):
 
 | Area | What it shows |
 |---|---|
-| Top bar | Run info, forecast-hour slider with play, station, options |
-| Status bar | Surface precip type with the reason, and winter-weather signal chips (snow squall setup, snow growth, frontogenesis, heavy or wet snow, freezing rain, sleet, mixed signal, thundersnow, flash freeze, blowing snow), each with an explanatory tooltip |
-| Left: forecast hours | BUFKIT-style list of every hour with type, temperature, liquid and snow; click to step through |
-| Center: Skew-T | Square plot with T, Td, Tw, the 0 °C and wet-bulb 0 °C levels, snow growth zone shading, wind barbs and a saturation bar; the hover readout gives the column at that level plus the snow growth zone conditions |
-| Right: parameter list | Monospaced text window in sections (surface and type, melting and freezing, snow growth and ratio, frontogenesis, snow squall and instability, moisture and dynamics), values colored amber or red when favorable for winter weather; frontogenesis profile below it, optional hodograph |
+| Hour strip (above) | Every forecast hour colored by precipitation type; click to step through. Left and right arrow keys also step |
+| Skew-T (left) | Large log-P plot with skewed isotherms (bold 0 °C), dry and moist adiabats or mixing-ratio lines (Options), T, Td and wet bulb, warm-layer shading, snow growth zone band, freezing level, wet-bulb zero and DGZ ticks, red height labels, saturation and ω strips on the left edge, wind barbs, a wind-speed strip and an inferred temperature-advection strip |
+| Hodograph (upper right) | Trace colored by height (0–1, 1–3, 3–6, 6+ km), mean wind and Bunkers motions, layer mean winds and shears, and the best-guess hazard type |
+| Level readout and frontogenesis | Docked readout of T, Td, Tw, RH, ω, wind, lapse rate, snow growth zone position and inferred advection for the cursor level; frontogenesis by level |
+| Bottom panels | Standard-level table, lapse rates and shears, precipitation type and snow, and a winter inset (snow growth zone, melt and freeze layers, wet-bulb layers, best-guess precipitation type) |
+| Below the screen | Why the type was chosen, the winter-signal chips, and a fold-out with every winter parameter, detailed diagnostics and the sounding checklist |
+
+**Interaction.** Hover the Skew-T for a cursor line; click to pin a level and drag to move the pin; the up and down arrow keys move it 25 hPa (shift for 50) and Escape releases it. The hodograph, the level table and the Skew-T drive the same cursor: hover or click any of them and the others follow. The pin stays when you change the hour. Heights show in feet with °F and in kilometers with °C.
 
 | Other tabs | What they show |
 |---|---|
@@ -52,7 +55,7 @@ Edit `stations.json` to add or remove stations (`id`, `name`, `lat`, `lon`; any 
 ```bash
 pip install -r requirements.txt
 python build.py --out site/data --hours 12 --only KIZG,KPWM --procs 2   # quick test
-cp index.html style.css app.js charts.js site/ && cd site && python -m http.server
+cp index.html style.css app.js charts.js sharp.js site/ && cd site && python -m http.server
 pytest -q tests                                                          # offline tests
 ```
 
@@ -68,7 +71,7 @@ pytest -q tests                                                          # offli
 | `analysis.py` | Blending and per-station sounding and diagnostics |
 | `thermo.py` | Wet bulb, Bourgouin, Cobb, Kuchera, DGZ and friends (shared with the mesoscale-winter-wx-analysis project) |
 | `diag.py` | Rule-of-thumb type, melt energies, elevated CAPE, IVT, warm-layer wet bulb |
-| `index.html`, `style.css`, `app.js`, `charts.js` | The page |
+| `index.html`, `style.css`, `app.js`, `charts.js`, `sharp.js` | The page (`sharp.js` draws the Skew-T and hodograph and does the column calculations; `charts.js` has the shared helpers and the other charts) |
 | `.github/workflows/update.yml` | Scheduled build and Pages deploy; `tests.yml` runs the tests |
 
 ## Caveats
@@ -78,6 +81,7 @@ pytest -q tests                                                          # offli
 * The Cobb snow-to-liquid table values come from an earlier project and should be re-checked against the paper before relying on them for more than guidance. Elevated CAPE is an approximate parcel calculation.
 * The first hour of each run has no liquid-precipitation accumulation.
 * Frontogenesis is a kinematic estimate from differences over about 60 km on a 3 km grid. It is noisy where the temperature gradient is weak, and bands narrower than that are smoothed out.
-* Every chart has a fixed shape: the Skew-T plot area is square, the hodograph is 1:1, the frontogenesis profile 4:3, the time–height section 2:1, and the meteogram a fixed width with stacked panels.
+* Every chart has a fixed shape: the Profile screen is a fixed-size design that scales as a unit, the hodograph is 1:1, the frontogenesis profile 4:3, the time–height section 2:1, and the meteogram a fixed width with stacked panels.
+* The temperature-advection strip is inferred from how the wind turns with height (thermal wind), so it assumes near-geostrophic flow and is a guide only. The Bunkers storm motions are a convective concept and matter little for snow.
 
 Data: NOAA HRRR and RRFS from the AWS Open Data buckets (`noaa-hrrr-bdp-pds`, `noaa-rrfs-ops-pds`). Data compiled and page created by Aaron Perry ([aaronperry-dev.github.io](https://aaronperry-dev.github.io)).
