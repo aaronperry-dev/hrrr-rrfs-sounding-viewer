@@ -5,7 +5,7 @@ const NS = "http://www.w3.org/2000/svg";
 
 function svgEl(tag, attrs, parent, text) {
   const e = document.createElementNS(NS, tag);
-  for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+  for (const k in attrs || {}) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
   if (text != null) e.textContent = text;
   if (parent) parent.appendChild(e);
   return e;
@@ -76,7 +76,7 @@ function makeTip(container) {
 }
 
 /* ================================================================================================ SKEW-T */
-const SK = { W: 520, H: 520, L: 44, T: 12, R: 100, B: 30, pTop: 300, pBot: 1050, tMin: -35, tRange: 62, skew: 0.88 };
+const SK = { W: 520, H: 520, L: 80, T: 12, R: 112, B: 34, pTop: 300, pBot: 1050, tMin: -40, tRange: 68, skew: 1.0 };
 SK.sx = SK.W / SK.tRange;
 const skY = p => SK.T + SK.H * Math.log(p / SK.pTop) / Math.log(SK.pBot / SK.pTop);
 const skX = (t, p) => SK.L + (t - SK.tMin) * SK.sx + SK.skew * (SK.T + SK.H - skY(p));
@@ -169,59 +169,97 @@ function drawFronto(container, levels, vals, opts) {
   svgEl("text", { x: L + W / 2, y: VH - 4, class: "ax", "text-anchor": "middle" }, svg, "K per 100 km per 3 h");
 }
 
-/* series: [{label, color, prof, dash:{t,td,tw}, widthT}]  mode: "single" uses the classic red/green/blue colours, "compare" the model colours. */
+/* ---- level readout: everything the docked inspector shows for one pressure level */
+function levelInfo(series, p) {
+  const P0 = series[0].prof, zP = interpP(P0, "z", p), aglM = zP == null ? null : zP - P0.z[0];
+  const rows = series.map(s => {
+    const [u, v] = uv2(s.prof, p);
+    return { label: s.label, color: s.color, t: interpP(s.prof, "t", p), td: interpP(s.prof, "td", p), tw: interpP(s.prof, "tw", p),
+      rh: interpP(s.prof, "rh", p), om: interpP(s.prof, "om", p), dir: u == null ? null : windDir(u, v), spd: u == null ? null : windSpd(u, v) };
+  });
+  const dg = dgzInfo(P0);
+  let dgz = "none", dgzFt = null;                                   // where this level sits relative to the snow growth zone
+  if (dg && aglM != null) {
+    if (aglM >= dg.zb - 25 && aglM <= dg.zt + 25) dgz = "inside";
+    else if (aglM < dg.zb) { dgz = "below"; dgzFt = (dg.zb - aglM) * M2FT; }
+    else { dgz = "above"; dgzFt = (aglM - dg.zt) * M2FT; }
+  }
+  return { p, aglFt: aglM == null ? null : aglM * M2FT, rows, lapse: lapseAt(P0, p), dgz, dgzFt, surface: p >= P0.p[0] - 0.5 };
+}
+
+function dewFromE(e) { const g = Math.log(e / 6.112); return 243.5 * g / (17.67 - g); }          // dew point (C) for a vapour pressure in hPa
+const ftR = ft => (Math.round(ft / 100) * 100).toLocaleString("en-US");
+
+/* series: [{label, color, prof}]   opts: {mode, T(c), marks, grid: "iso"|"adi"|"mix", tint, pin, onPin(p), onLevel(info, kind)}
+   Conventions: square plot, true 45-degree isotherms, pressure on a log axis, muted reference lines under bold traces.
+   The cursor shows only a small pressure/height tag; the numbers go to the docked inspector through opts.onLevel. */
 function drawSkewT(container, series, opts) {
   container.querySelectorAll("svg").forEach(s => s.remove());
-  // Standard format: a SQUARE plot area. It is as tall as the screen allows below the status bar, so the whole profile is in view without scrolling.
   const ws = container.closest(".ws") || container.parentElement;
   const avail = ws.clientWidth || 900, narrow = avail < 1100;
   const top = container.getBoundingClientRect().top + (window.scrollY || 0);
-  SK.L = narrow ? 36 : 44; SK.R = narrow ? 76 : 100;
+  SK.L = narrow ? 76 : 80; SK.R = narrow ? 92 : 112; SK.B = 34;                       // left margin holds hPa and kft labels; right holds the strips and barbs
   const room = (window.innerHeight || 800) - top - SK.T - SK.B - 24;
   const hmax = clamp(room, 380, 760);
   SK.W = SK.H = Math.max(220, narrow ? Math.min(avail - SK.L - SK.R - 20, 640) : Math.min(hmax, avail - 200 - 340 - 40 - SK.L - SK.R));
-  SK.tMin = -35; SK.tRange = 62; SK.sx = SK.W / SK.tRange; SK.skew = 0.88;
+  SK.tMin = -40; SK.tRange = 68; SK.sx = SK.W / SK.tRange; SK.skew = 1.0;                // skew 1.0 = isotherms at exactly 45 degrees
   const svg = svgEl("svg", { viewBox: `0 0 ${SK.L + SK.W + SK.R} ${SK.T + SK.H + SK.B}`, class: "chart skewt", role: "img",
     "aria-label": "Skew-T log-P sounding" }, container);
   svg.style.width = narrow ? "100%" : (SK.L + SK.W + SK.R) + "px";
-  const ink = cssVar("--ink"), grid = cssVar("--grid"), mute = cssVar("--mute");
+  const ink = cssVar("--ink"), grid = cssVar("--grid"), mute = cssVar("--mute"), plot = cssVar("--plot"), fid = cssVar("--fid"), accent = cssVar("--accent");
+  const gridMode = opts.grid || "adi", prim = series[0], ps = prim.prof.p[0];
+  const halo = `stroke:${plot};stroke-width:3px;paint-order:stroke;stroke-linejoin:round`;
+  const PL = [1000, 925, 850, 700, 600, 500, 400, 300];
   const clip = svgEl("clipPath", { id: "skclip" }, svg);
   svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H }, clip);
-  svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H, fill: cssVar("--plot") }, svg);
+  svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H, fill: plot }, svg);
   const g = svgEl("g", { "clip-path": "url(#skclip)" }, svg);
+  const BIG = 4000;
 
+  // cool and warm halves either side of the 0 C isotherm
+  if (opts.tint !== false) {
+    const x0b = skX(0, SK.pBot), x0t = skX(0, SK.pTop), yb = SK.T + SK.H + 2, yt = SK.T - 2;
+    svgEl("polygon", { points: `${SK.L - BIG},${yb} ${x0b},${yb} ${x0t},${yt} ${SK.L - BIG},${yt}`, fill: cssVar("--freeze"), opacity: 0.07 }, g);
+    svgEl("polygon", { points: `${x0b},${yb} ${SK.L + SK.W + BIG},${yb} ${SK.L + SK.W + BIG},${yt} ${x0t},${yt}`, fill: cssVar("--warm"), opacity: 0.07 }, g);
+  }
   // snow growth zone band (-12 to -18 C)
   svgEl("polygon", { points: [[-18, SK.pBot], [-18, SK.pTop], [-12, SK.pTop], [-12, SK.pBot]].map(([t, p]) => `${skX(t, p)},${skY(p)}`).join(" "),
     fill: cssVar("--dgz"), opacity: 0.16 }, g);
   // isotherms
   for (let t = -120; t <= 70; t += 10) {
     svgEl("line", { x1: skX(t, SK.pBot), y1: skY(SK.pBot), x2: skX(t, SK.pTop), y2: skY(SK.pTop),
-      stroke: t === 0 ? cssVar("--freeze") : grid, "stroke-width": t === 0 ? 1.6 : 0.8 }, g);
+      stroke: t === 0 ? cssVar("--freeze") : grid, "stroke-width": t === 0 ? 2 : 0.8 }, g);
   }
-  // dry adiabats
-  for (let th = 240; th <= 480; th += 10) {
-    let d = "";
-    for (let p = SK.pBot; p >= SK.pTop; p -= 25) {
-      const t = th * Math.pow(p / 1000, 0.2854) - 273.15;
-      d += (d ? "L" : "M") + skX(t, p).toFixed(1) + "," + skY(p).toFixed(1);
+  if (gridMode !== "iso") {
+    for (let th = 240; th <= 480; th += 10) {                                  // dry adiabats: fine dots
+      let d = "";
+      for (let p = SK.pBot; p >= SK.pTop; p -= 25) {
+        const t = th * Math.pow(p / 1000, 0.2854) - 273.15;
+        d += (d ? "L" : "M") + skX(t, p).toFixed(1) + "," + skY(p).toFixed(1);
+      }
+      svgEl("path", { d, fill: "none", stroke: fid, "stroke-width": 0.8, "stroke-dasharray": "1.5 3", opacity: 0.85 }, g);
     }
-    svgEl("path", { d, fill: "none", stroke: grid, "stroke-width": 0.7, "stroke-dasharray": "2 3" }, g);
+    for (let t0 = -30; t0 <= 40; t0 += 10) {                                   // moist adiabats: long dashes
+      let tk = t0 + 273.15, d = `M${skX(t0, 1000).toFixed(1)},${skY(1000).toFixed(1)}`;
+      for (let p = 1000; p > SK.pTop; p -= 5) {
+        tk += moistLapse(tk, p) * -5; if (p % 25 === 0) d += `L${skX(tk - 273.15, p - 5).toFixed(1)},${skY(p - 5).toFixed(1)}`;
+      }
+      svgEl("path", { d, fill: "none", stroke: fid, "stroke-width": 0.9, "stroke-dasharray": "7 4", opacity: 0.85 }, g);
+    }
   }
-  // moist adiabats
-  for (let t0 = -20; t0 <= 40; t0 += 10) {
-    let tk = t0 + 273.15, d = `M${skX(t0, 1000).toFixed(1)},${skY(1000).toFixed(1)}`;
-    for (let p = 1000; p > SK.pTop; p -= 5) {
-      tk += moistLapse(tk, p) * -5; if (p % 25 === 0) d += `L${skX(tk - 273.15, p - 5).toFixed(1)},${skY(p - 5).toFixed(1)}`;
-    }
-    svgEl("path", { d, fill: "none", stroke: cssVar("--moist"), "stroke-width": 0.7, "stroke-dasharray": "5 3", opacity: 0.55 }, g);
+  if (gridMode === "mix") {                                                    // mixing ratio lines (g/kg), 1050 to 600 hPa, labelled at the top end
+    [0.5, 1, 2, 3, 5, 8, 12, 16, 20].forEach(w => {
+      let d = "";
+      for (let p = SK.pBot; p >= 600; p -= 50) { const td = dewFromE(w * p / (622 + w)); d += (d ? "L" : "M") + skX(td, p).toFixed(1) + "," + skY(p).toFixed(1); }
+      svgEl("path", { d, fill: "none", stroke: fid, "stroke-width": 0.9, "stroke-dasharray": "1 3", "stroke-linecap": "round" }, g);
+      const lx = skX(dewFromE(w * 600 / (622 + w)), 600);
+      if (lx > SK.L + 8 && lx < SK.L + SK.W - 8) svgEl("text", { x: lx, y: skY(600) - 4, class: "ax", "text-anchor": "middle", style: `fill:${fid};${halo}` }, g, w);
+    });
   }
   // pressure lines
-  [1000, 925, 850, 700, 600, 500, 400, 300].forEach(p => {
-    svgEl("line", { x1: SK.L, x2: SK.L + SK.W, y1: skY(p), y2: skY(p), stroke: grid, "stroke-width": 0.9 }, g);
-  });
+  PL.forEach(p => svgEl("line", { x1: SK.L, x2: SK.L + SK.W, y1: skY(p), y2: skY(p), stroke: grid, "stroke-width": 0.9 }, g));
   // layer shading: warm air aloft (above 0 C) on the primary profile
-  const prim = series[0];
-  if (prim && opts.shadeWarm !== false) {
+  if (opts.shadeWarm !== false) {
     const P = prim.prof.p, T = prim.prof.t;
     for (let k = 0; k < P.length - 1; k++) {
       const ta = T[k], tb = T[k + 1], pa = P[k], pb = P[k + 1];
@@ -232,10 +270,18 @@ function drawSkewT(container, series, opts) {
         const f = ta / (ta - tb), pc = Math.exp(Math.log(pa) + f * (Math.log(pb) - Math.log(pa)));
         pts = ta >= 0 ? [[ta, pa], [0, pc], [0, pa]] : [[0, pc], [tb, pb], [0, pb]];
       }
-      svgEl("polygon", { points: pts.map(([t, p]) => `${skX(t, p)},${skY(p)}`).join(" "), fill: cssVar("--warm"), opacity: 0.22 }, g);
+      svgEl("polygon", { points: pts.map(([t, p]) => `${skX(t, p)},${skY(p)}`).join(" "), fill: cssVar("--warm"), opacity: 0.26 }, g);
     }
   }
-  // wet-bulb zero and freezing levels from the primary profile are marked on the right axis later; draw the profiles
+  // ground: everything below the model surface
+  if (ps < SK.pBot - 1) {
+    const yg = skY(ps);
+    svgEl("rect", { x: SK.L, y: yg, width: SK.W, height: SK.T + SK.H - yg + 1, fill: cssVar("--ground"), opacity: 0.94 }, g);
+    svgEl("line", { x1: SK.L, x2: SK.L + SK.W, y1: yg, y2: yg, stroke: ink, "stroke-width": 1, opacity: 0.55 }, g);
+    if (SK.T + SK.H - yg >= 16) svgEl("text", { x: SK.L + 6, y: yg + 12, class: "ax", style: `fill:${ink};opacity:.8` }, g,
+      `Ground · ${Math.round(ps)} hPa · ${Math.round(prim.prof.z[0] * M2FT).toLocaleString("en-US")} ft`);
+  }
+  // profiles: wet bulb under dew point under temperature
   const compare = opts.mode === "compare";
   for (const s of series) {
     const P = s.prof.p;
@@ -244,96 +290,174 @@ function drawSkewT(container, series, opts) {
       P.forEach((p, k) => { d += (k ? "L" : "M") + skX(s.prof[key][k], p).toFixed(1) + "," + skY(p).toFixed(1); });
       svgEl("path", { d, fill: "none", stroke: color, "stroke-width": w, "stroke-dasharray": dash || null, "stroke-linejoin": "round" }, g);
     };
-    if (compare) {
-      line("t", s.color, s.w || 2.2); line("td", s.color, 1.6, "6 3");
-    } else {
-      line("tw", cssVar("--tw"), 1.4, "1.5 3");
-      line("td", cssVar("--td"), 2.2); line("t", cssVar("--t"), 2.4);
-    }
+    if (compare) { line("t", s.color, s.w || 2.2); line("td", s.color, 1.6, "6 3"); }
+    else { line("tw", cssVar("--tw"), 2, null); line("td", cssVar("--td"), 2.2); line("t", cssVar("--t"), 2.6); }
   }
   svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H, fill: "none", stroke: ink, "stroke-width": 1 }, svg);
 
-  // axes labels
-  [1000, 925, 850, 700, 600, 500, 400, 300].forEach(p => svgEl("text", { x: SK.L - 5, y: skY(p) + 3.5, "text-anchor": "end", class: "ax" }, svg, p));
-  for (let t = -50; t <= 50; t += 10) {
+  // ---- axes. Left: pressure (hPa) and height above ground (kft). Bottom: degrees C, then degrees F.
+  const yB = SK.T + SK.H;
+  PL.forEach(p => {
+    svgEl("text", { x: SK.L - 5, y: skY(p) + 3.5, "text-anchor": "end", class: "ax" }, svg, p);
+    if (p < ps - 8) {
+      const z = interpP(prim.prof, "z", p);
+      if (z != null) svgEl("text", { x: SK.L - 40, y: skY(p) + 3.5, "text-anchor": "end", class: "ax", style: "opacity:.75;font-size:9.5px" }, svg, ((z - prim.prof.z[0]) * M2FT / 1000).toFixed(1) + "k");
+    }
+  });
+  svgEl("text", { x: SK.L - 5, y: yB + 13, "text-anchor": "end", class: "axt" }, svg, "hPa");
+  svgEl("text", { x: SK.L - 40, y: yB + 13, "text-anchor": "end", class: "axt", style: "opacity:.75" }, svg, "ft AGL");
+  for (let t = -60; t <= 50; t += 10) {
     const x = skX(t, SK.pBot);
-    if (x > SK.L + 6 && x < SK.L + SK.W - 6) svgEl("text", { x, y: SK.T + SK.H + 13, "text-anchor": "middle", class: "ax" }, svg, t + "°");
+    if (x > SK.L + 8 && x < SK.L + SK.W - 8) svgEl("text", { x, y: yB + 13, "text-anchor": "middle", class: t === 0 ? "axb" : "ax", style: t === 0 ? `fill:${cssVar("--freeze")}` : null }, svg, t);
   }
-  svgEl("text", { x: SK.L + SK.W / 2, y: SK.T + SK.H + 26, "text-anchor": "middle", class: "axt" }, svg, "Temperature (°C), pressure (hPa)");
-  const lab = (t, p, txt, color, anchor = "middle") => svgEl("text", { x: skX(t, p), y: skY(p), class: "ax", fill: color, "text-anchor": anchor }, svg, txt);
-  lab(0, 306, "0 °C", cssVar("--freeze"));
-  // key levels (freezing level, wet-bulb zero): dashed line across the plot with a haloed label on the right edge
+  for (let f = -60; f <= 120; f += 20) {
+    const x = skX((f - 32) * 5 / 9, SK.pBot);
+    if (x > SK.L + 8 && x < SK.L + SK.W - 8) {
+      svgEl("line", { x1: x, x2: x, y1: yB, y2: yB + 3, stroke: mute, "stroke-width": 1 }, svg);
+      svgEl("text", { x, y: yB + 26, "text-anchor": "middle", class: "ax", style: "opacity:.8" }, svg, f);
+    }
+  }
+  svgEl("text", { x: SK.L + SK.W + 6, y: yB + 13, class: "axt" }, svg, "°C");
+  svgEl("text", { x: SK.L + SK.W + 6, y: yB + 26, class: "axt", style: "opacity:.8" }, svg, "°F");
+
+  // ---- key levels: freezing level and wet-bulb zero, dashed across the plot with a haloed label at the right edge
+  const placed = [];                                                           // label boxes already used: [x0, x1, y0, y1]
   let lastLy = -99;
   (opts.marks || []).forEach(m => {
     if (m.p == null || m.p < SK.pTop || m.p > SK.pBot) return;
     svgEl("line", { x1: SK.L, x2: SK.L + SK.W, y1: skY(m.p), y2: skY(m.p), stroke: m.color, "stroke-width": 1.3, "stroke-dasharray": "7 4" }, svg);
-    let ly = skY(m.p) - 4; if (Math.abs(ly - lastLy) < 14) ly = lastLy + 14; lastLy = ly;     // keep neighbouring labels apart
-    svgEl("text", { x: SK.L + SK.W - 5, y: ly, "text-anchor": "end", class: "axb", style: `fill:${m.color};stroke:${cssVar("--plot")};stroke-width:3px;paint-order:stroke`, "stroke-linejoin": "round" }, svg, m.label);
+    let ly = skY(m.p) - 4; if (Math.abs(ly - lastLy) < 14) ly = lastLy + 14; lastLy = ly;
+    svgEl("text", { x: SK.L + SK.W - 5, y: ly, "text-anchor": "end", class: "axb", style: `fill:${m.color};${halo}` }, svg, m.label);
+    const wd = m.label.length * 6.4; placed.push([SK.L + SK.W - 5 - wd, SK.L + SK.W - 5, ly - 12, ly + 3]);
   });
 
-  // right side: saturation bar, wind barbs, labelled levels
-  const bx = SK.L + SK.W + 10, wx = SK.L + SK.W + SK.R - 38;
-  svgEl("text", { x: bx + 4, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, SK.R < 90 ? "" : "Sat");
-  if (prim) {
-    const P = prim.prof.p, R = prim.prof.rh;
-    for (let k = 0; k < P.length - 1; k++) {
-      if ((R[k] + R[k + 1]) / 2 >= 90 && P[k] > SK.pTop) svgEl("rect", { x: bx, y: skY(Math.max(P[k + 1], SK.pTop)), width: 8, height: Math.max(1, skY(P[k]) - skY(Math.max(P[k + 1], SK.pTop))), fill: cssVar("--sat") }, svg);
+  // ---- on-chart labels for the winter features, placed where they do not sit on a trace or on another label
+  const tx = (key, p) => { const v = interpP(prim.prof, key, p); return v == null ? null : skX(v, p); };
+  const clear = (x0, x1, y0, y1) => {
+    if (x0 < SK.L + 3 || x1 > SK.L + SK.W - 3 || y0 < SK.T + 2 || y1 > skY(ps) - 2) return false;
+    if (placed.some(b => x0 < b[1] + 3 && x1 > b[0] - 3 && y0 < b[3] + 2 && y1 > b[2] - 2)) return false;
+    for (let y = y0; y <= y1; y += 3) {
+      const p = skP(y);
+      for (const key of ["t", "td", "tw"]) { const x = tx(key, p); if (x != null && x > x0 - 5 && x < x1 + 5) return false; }
     }
-    svgEl("rect", { x: bx, y: SK.T, width: 8, height: SK.H, fill: "none", stroke: grid }, svg);
+    return true;
+  };
+  const dg = dgzInfo(prim.prof);
+  if (dg && dg.pb && dg.pt) {
+    const pm = Math.exp((Math.log(dg.pb) + Math.log(dg.pt)) / 2), wTxt = 112; let best = null;
+    for (let p = Math.min(900, ps - 15); p >= 330; p -= 10) {
+      const x0 = skX(-12, p) + 7, y = skY(p);
+      if (!clear(x0, x0 + wTxt, y - 11, y + 16)) continue;
+      const d = Math.abs(Math.log(p / pm)); if (!best || d < best.d) best = { d, x0, y };
+    }
+    if (best) {
+      const col = cssVar("--dgzline");
+      svgEl("text", { x: best.x0, y: best.y, class: "axb", style: `fill:${col};${halo}` }, svg, "Snow growth zone");
+      svgEl("text", { x: best.x0, y: best.y + 13, class: "ax", style: `fill:${col};${halo}` }, svg, `${ftR(dg.depth * M2FT)} ft deep`);
+      placed.push([best.x0, best.x0 + wTxt, best.y - 11, best.y + 16]);
+    }
+  }
+  {                                                                             // warm nose: a warm layer above a sub-freezing layer
+    const P = prim.prof.p, T = prim.prof.t, Z = prim.prof.z; let cold = false, run = null, bestRun = null;
+    for (let k = 0; k < P.length; k++) {
+      if (T[k] < 0) { cold = true; if (run) { if (!bestRun || run.zt - run.zb > bestRun.zt - bestRun.zb) bestRun = run; run = null; } }
+      else if (cold) { if (!run) run = { zb: Z[k], zt: Z[k], tmax: T[k], pm: P[k] }; run.zt = Z[k]; if (T[k] > run.tmax) { run.tmax = T[k]; run.pm = P[k]; } }
+    }
+    if (run && (!bestRun || run.zt - run.zb > bestRun.zt - bestRun.zb)) bestRun = run;
+    if (bestRun) {
+      const txt = `Warm nose ${opts.T(bestRun.tmax, 1)} · ${ftR((bestRun.zt - bestRun.zb) * M2FT)} ft`, wTxt = txt.length * 6.1;
+      const xr = skX(bestRun.tmax, bestRun.pm) + 10, xe = SK.L + SK.W - 6;        // start next to the nose; else right-aligned to the plot edge
+      let done = false;
+      for (const [x0, anchor] of [[xr, "start"], [xe - wTxt, "end"]]) {
+        for (const dy of [4, 20, 36, 52, -10, -24, -40]) {                          // nearby heights until one is clear of the traces and the other labels
+          const y = skY(bestRun.pm) + dy;
+          if (!clear(x0, x0 + wTxt, y - 11, y + 4)) continue;
+          svgEl("text", { x: anchor === "start" ? x0 : x0 + wTxt, y, "text-anchor": anchor, class: "axb", style: `fill:${cssVar("--warm")};${halo}` }, svg, txt);
+          placed.push([x0, x0 + wTxt, y - 11, y + 4]); done = true; break;
+        }
+        if (done) break;
+      }
+    }
+  }
+
+  // ---- right side: saturation bar, omega strip, wind barbs
+  const bx = SK.L + SK.W + 8, ox = bx + 16, wx = SK.L + SK.W + SK.R - 30;
+  svgEl("text", { x: bx + 4, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, "Sat");
+  svgEl("text", { x: ox + 4, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, "ω");
+  svgEl("text", { x: wx, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, "kt");
+  {
+    const P = prim.prof.p, R = prim.prof.rh, OM = prim.prof.om, yTop = SK.T + 14;
+    svgEl("rect", { x: bx, y: yTop, width: 8, height: SK.H - 14, fill: "none", stroke: grid }, svg);
+    svgEl("rect", { x: ox, y: yTop, width: 8, height: SK.H - 14, fill: "none", stroke: grid }, svg);
+    for (let k = 0; k < P.length - 1; k++) {
+      if (P[k] <= SK.pTop) continue;
+      const ya = Math.max(skY(Math.max(P[k + 1], SK.pTop)), yTop), yb = skY(P[k]), h = Math.max(1, yb - ya);
+      if ((R[k] + R[k + 1]) / 2 >= 90) svgEl("rect", { x: bx, y: ya, width: 8, height: h, fill: cssVar("--sat") }, svg);
+      const om = (OM[k] + OM[k + 1]) / 2;
+      if (Math.abs(om) >= 2) svgEl("rect", { x: ox, y: ya, width: 8, height: h, fill: om < 0 ? cssVar("--omega") : cssVar("--sink"), opacity: clamp(Math.abs(om) / 15, 0.3, 1) }, svg);
+    }
     const wp = [1000, 950, 900, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350];
-    const ps = prim.prof.p[0];
     wp.filter(p => p < ps - 6).forEach(p => {
       const [u, v] = uv2(prim.prof, p); if (u == null) return;
       barb(svg, wx, skY(p), windSpd(u, v), windDir(u, v), ink, 24);
     });
     const su = prim.prof.u[0], sv = prim.prof.v[0];
     barb(svg, wx, skY(ps), windSpd(su, sv), windDir(su, sv), ink, 24);
-    svgEl("text", { x: wx, y: SK.T + 9, class: "ax", "text-anchor": "middle" }, svg, SK.R < 90 ? "kt" : "Wind (kt)");
   }
 
-  // hover: crosshair + readout
-  const tip = makeTip(container);
-  const hl = svgEl("g", { visibility: "hidden" }, svg);
-  const hline = svgEl("line", { x1: SK.L, x2: SK.L + SK.W, stroke: ink, "stroke-width": 0.8, "stroke-dasharray": "3 3" }, hl);
-  const dots = series.map(() => svgEl("circle", { r: 3.5, fill: ink }, hl));
-  const hit = svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H, fill: "transparent", style: "cursor:crosshair" }, svg);
-  const move = ev => {
-    const r = svg.getBoundingClientRect(), sc = (SK.L + SK.W + SK.R) / r.width;
-    const y = (ev.clientY - r.top) * sc, p = skP(clamp(y, SK.T, SK.T + SK.H));
-    hl.setAttribute("visibility", "visible"); hline.setAttribute("y1", skY(p)); hline.setAttribute("y2", skY(p));
-    const P0 = series[0].prof, zP = interpP(P0, "z", p), aglP = zP == null ? null : zP - P0.z[0];
-    let html = `<b>${Math.round(p)} hPa</b>` + (aglP == null ? "" : ` · ${Math.round(aglP * M2FT).toLocaleString("en-US")} ft AGL`);
-    series.forEach((s, n) => {
-      const t = interpP(s.prof, "t", p), td = interpP(s.prof, "td", p);
-      if (t == null) { dots[n].setAttribute("visibility", "hidden"); return; }
-      dots[n].setAttribute("visibility", "visible"); dots[n].setAttribute("cx", skX(t, p)); dots[n].setAttribute("cy", skY(p));
-      dots[n].setAttribute("fill", compare ? s.color : cssVar("--t"));
-      const tw = interpP(s.prof, "tw", p), rh = interpP(s.prof, "rh", p), om = interpP(s.prof, "om", p), [u, v] = uv2(s.prof, p);
-      html += `<div class="trow">${compare ? `<span class="sw" style="background:${s.color}"></span><b>${s.label}</b> ` : ""}` +
-        `T ${opts.T(t)} · Td ${opts.T(td)} · Tw ${opts.T(tw)}<br>RH ${fmt(rh)}% · ${om == null ? "" : "ω " + fmt(om) + " µb/s (" + (om < -2 ? "rising" : om > 2 ? "sinking" : "steady") + ")"}<br>Wind ${fmt(windDir(u, v))}° at ${fmt(windSpd(u, v))} kt</div>`;
-    });
-    // what this level means for winter weather, from the primary profile
-    const t0 = interpP(P0, "t", p), tw0 = interpP(P0, "tw", p), lr = lapseAt(P0, p), dg = dgzInfo(P0);
-    if (t0 != null) {
-      const rows = [];
-      rows.push(`<span class="k">Layer:</span> ${t0 > 0 ? (tw0 > 0 ? "above freezing, wet bulb above 0 °C (snow melts)" : "air above freezing, wet bulb at or below 0 °C") : "below freezing (ice and snow survive)"}`);
-      if (lr != null) rows.push(`<span class="k">Lapse rate:</span> ${lr.toFixed(1)} °C/km ${lr > 9.8 ? "(absolutely unstable)" : lr > 6.5 ? "(steeper than a moist adiabat: conditionally unstable)" : lr < 2 ? "(very stable, possibly inversion)" : "(stable)"}`);
-      if (dg && aglP != null) {
-        const inside = aglP >= dg.zb - 25 && aglP <= dg.zt + 25;
-        rows.push(`<span class="k">Snow growth zone:</span> ${inside ? "you are inside it" : aglP < dg.zb ? Math.round((dg.zb - aglP) * M2FT).toLocaleString("en-US") + " ft below it" : Math.round((aglP - dg.zt) * M2FT).toLocaleString("en-US") + " ft above it"}`);
-      }
-      html += `<div class="trow detail">${rows.join("<br>")}</div>`;
-    }
-    const ds = dgzStats(P0);
-    html += `<div class="trow detail"><b>Snow growth zone (−12 to −18 °C)</b><br>` + (ds
-      ? `${Math.round(ds.zb * M2FT).toLocaleString("en-US")}–${Math.round(ds.zt * M2FT).toLocaleString("en-US")} ft AGL, ${Math.round(ds.depth * M2FT).toLocaleString("en-US")} ft deep<br>` +
-        `Mean RH ${Math.round(ds.rh)}% · ${ds.sat}% of the zone at 90%+ · ω ${ds.om == null ? "–" : Math.round(ds.om)} µb/s<br><i>${dgzStatus(ds)}</i>`
-      : `<i>${dgzStatus(null)}</i>`) + `</div>`;
-    tip.show(html, ev);
+  // ---- cursor: a thin line with a pressure/height tag on the left axis. The numbers go to the docked inspector, not a popover.
+  let pinned = opts.pin != null ? Math.min(opts.pin, ps) : null;
+  const mkCursor = solid => {
+    const cg = svgEl("g", { visibility: "hidden", "pointer-events": "none" }, svg);
+    const line = svgEl("line", { x1: SK.L, x2: SK.L + SK.W, stroke: solid ? accent : ink, "stroke-width": solid ? 1.5 : 0.9, "stroke-dasharray": solid ? null : "3 3" }, cg);
+    const dots = series.map(s => [svgEl("circle", { r: 3.6, stroke: plot, "stroke-width": 1 }, cg), svgEl("circle", { r: 3, stroke: plot, "stroke-width": 1 }, cg)]);
+    const tag = svgEl("rect", { x: SK.L - 76, width: 72, height: 26, rx: 4, fill: solid ? accent : ink }, cg);
+    const t1 = svgEl("text", { x: SK.L - 40, "text-anchor": "middle", class: "axb", style: `fill:${plot}` }, cg);
+    const t2 = svgEl("text", { x: SK.L - 40, "text-anchor": "middle", class: "ax", style: `fill:${plot}` }, cg);
+    return {
+      set(p) {
+        const y = skY(p), ty = clamp(y - 13, SK.T, SK.T + SK.H - 26), z = interpP(prim.prof, "z", p);
+        line.setAttribute("y1", y); line.setAttribute("y2", y);
+        tag.setAttribute("y", ty); t1.setAttribute("y", ty + 11); t2.setAttribute("y", ty + 22);
+        t1.textContent = Math.round(p) + " hPa"; t2.textContent = z == null ? "" : ((z - prim.prof.z[0]) * M2FT / 1000).toFixed(1) + " kft";
+        series.forEach((s, n) => {
+          [["t", "--t"], ["td", "--td"]].forEach(([key, v], j) => {
+            const val = interpP(s.prof, key, p), d = dots[n][j];
+            if (val == null) { d.setAttribute("visibility", "hidden"); return; }
+            d.setAttribute("visibility", "visible"); d.setAttribute("cx", skX(val, p)); d.setAttribute("cy", skY(p)); d.setAttribute("fill", compare ? s.color : cssVar(v));
+          });
+        });
+        cg.setAttribute("visibility", "visible");
+      },
+      hide() { cg.setAttribute("visibility", "hidden"); },
+    };
   };
-  hit.addEventListener("mousemove", move);
-  hit.addEventListener("touchmove", e => { move(e.touches[0]); }, { passive: true });
-  hit.addEventListener("mouseleave", () => { hl.setAttribute("visibility", "hidden"); tip.hide(); });
+  const hov = mkCursor(false), pin = mkCursor(true);
+  const emit = ph => {
+    const p = ph != null ? ph : pinned != null ? pinned : ps;
+    if (opts.onLevel) opts.onLevel(levelInfo(series, p), ph != null ? "hover" : pinned != null ? "pin" : "sfc");
+  };
+  const setPin = p => {
+    pinned = p; if (opts.onPin) opts.onPin(p);
+    if (p == null) pin.hide(); else pin.set(p);
+    emit(null);
+  };
+  const hit = svgEl("rect", { x: SK.L, y: SK.T, width: SK.W, height: SK.H, fill: "transparent", class: "skhit", tabindex: 0,
+    "aria-label": "Sounding profile. Move the pointer, or use the up and down arrow keys, to read a level. Click to pin it.", style: "cursor:crosshair" }, svg);
+  const levelAt = ev => { const r = svg.getBoundingClientRect(), sc = (SK.L + SK.W + SK.R) / r.width; return Math.min(skP(clamp((ev.clientY - r.top) * sc, SK.T, SK.T + SK.H)), ps); };
+  hit.addEventListener("pointermove", ev => { if (ev.pointerType === "touch") return; const p = levelAt(ev); hov.set(p); emit(p); });
+  hit.addEventListener("pointerleave", () => { hov.hide(); emit(null); });
+  hit.addEventListener("click", ev => {
+    const p = levelAt(ev);
+    if (pinned != null && Math.abs(skY(p) - skY(pinned)) < 6) setPin(null); else setPin(p);
+    if (ev.pointerType === "touch" || ev.detail === 0) hov.hide();
+  });
+  hit.addEventListener("keydown", ev => {
+    if (ev.key === "ArrowUp" || ev.key === "ArrowDown") { ev.preventDefault(); const c = pinned != null ? pinned : ps; setPin(clamp(c + (ev.key === "ArrowUp" ? -25 : 25), SK.pTop, ps)); }
+    else if (ev.key === "Escape") setPin(null);
+  });
+  if (pinned != null) pin.set(pinned);
+  emit(null);
 }
 
 /* ================================================================================================ HODOGRAPH */

@@ -46,6 +46,14 @@
         <label class="ctl">Time Zone
           <select id="tz"><option value="local">Local</option><option value="UTC">UTC</option></select>
         </label>
+        <label class="ctl">Skew-T Grid Lines
+          <select id="grid">
+            <option value="iso">Isotherms only</option>
+            <option value="adi">Isotherms and adiabats</option>
+            <option value="mix">Adiabats and mixing ratio</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" id="tintOpt" checked> Tint cold and warm sides of 0 °C</label>
         <label class="chk"><input type="checkbox" id="hodoOpt"> Show hodograph</label>
         <button class="btn" id="theme" type="button">Switch to light mode</button>
         <a href="#about" class="link">Method notes and references</a>
@@ -75,6 +83,7 @@
         <div class="chartbox" id="skewt"></div>
       </div>
       <div class="rightcol" id="rightcol">
+        <section class="inspector" id="inspector" aria-label="Level readout"></section>
         <section class="params" id="wdiag" aria-label="Winter parameters"></section>
         <div class="rtbot">
           <div class="panel" id="fgpanel"><div class="ptitle" id="fgtitle">Frontogenesis by level</div><div class="chartbox fgbox" id="fgchart"></div><div class="fgnote" id="fgnote"></div></div>

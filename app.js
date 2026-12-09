@@ -1,7 +1,7 @@
 /* App logic: loads the JSON the Python build wrote, keeps the UI state, renders the four tabs. */
 "use strict";
 const WEIGHTS = ["0", "25", "50", "75", "100"];                  // percent HRRR in each stored blend
-const S = { hodo: false, idx: null, st: null, i: 0, view: "blend", wi: 2, tab: "sounding", units: "F", tz: "local", timer: null, times: [], cache: {} };
+const S = { hodo: false, grid: "adi", tint: true, pin: null, idx: null, st: null, i: 0, view: "blend", wi: 2, tab: "sounding", units: "F", tz: "local", timer: null, times: [], cache: {} };
 const $ = id => document.getElementById(id);
 const FT = 3.28084;
 
@@ -273,6 +273,52 @@ function wireTips() {
   document.addEventListener("keydown", e => { if (e.key === "Escape") box.hidden = true; });
 }
 
+/* ---- level inspector: the docked readout for the Skew-T cursor (hover), a pinned level (click, tap or arrow keys) or the surface.
+   It has a fixed size so nothing moves while the cursor does. Long explanations sit behind the chips (same tooltip as the signal chips). */
+let ITIP = {};
+function registerInspectorTips() {                                    // called after TIPS is reset, so the chip tooltip indexes stay valid for the whole render
+  ITIP = {
+    cold: tipAttr(tip("Below freezing", "Air at this level is at or below 0 °C, so falling snow and ice crystals survive.", null, "Below 0 °C at every level from cloud to ground means snow.")),
+    warm: tipAttr(tip("Above freezing", "Air and wet bulb are both above 0 °C at this level, so snow melts here.", null, "A layer like this aloft, over a sub-freezing surface layer, is what makes sleet or freezing rain.")),
+    mixed: tipAttr(tip("Above freezing, wet bulb at or below 0 °C", "The air is warmer than 0 °C but the wet bulb is not. Falling snow cools the air toward its wet bulb, so it may survive or melt only partly.", null, "The wet bulb is a better guide to precipitation type than the air temperature.")),
+    lapse: tipAttr(tip("Lapse rate", "How fast the temperature falls with height around this level. Steeper than about 6.5 °C/km is steeper than a moist adiabat, so saturated rising air keeps rising.", null, "Over 9.8 °C/km is absolutely unstable; under 2 °C/km is very stable or an inversion.")),
+    dgz: tipAttr(tip("Snow growth zone", "The −12 to −18 °C layer where ice crystals grow fastest. This says whether the level is inside the zone, or how far below or above it.", null, "Deep, nearly saturated and with rising air is best.")),
+  };
+}
+function renderInspector(info, kind) {
+  const el = $("inspector"); if (!el) return;
+  const cmp = S.view === "compare", r0 = info.rows[0];
+  const fmtF = (v, d = 0) => v == null || !isFinite(v) ? "–" : v.toFixed(d);
+  const lead = { hover: "Cursor", pin: "Pinned", sfc: "Surface" }[kind];
+  const hint = { hover: "click to pin", pin: "click the line to release", sfc: "hover or click the profile" }[kind];
+  const rise = om => om == null ? "" : om < -2 ? "rising" : om > 2 ? "sinking" : "steady";
+  const wind = r => r.dir == null ? "–" : `${fmtF(r.dir)}° ${fmtF(r.spd)} kt`;
+  const cell = (k, v) => `<div><span>${k}</span><b>${v}</b></div>`;
+  let body;
+  if (cmp) {
+    body = info.rows.map(r => `<div class="icr"><span class="sw" style="background:${r.color}"></span><b>${r.label}</b><span>T ${T(r.t, 1)}</span><span>Td ${T(r.td, 1)}</span><span>Tw ${T(r.tw, 1)}</span></div>`).join("") +
+      `<div class="ig ig3">${cell("RH", fmtF(r0.rh) + "%")}${cell("ω µb/s", `${fmtF(r0.om)} ${rise(r0.om)}`)}${cell("Wind", wind(r0))}</div>`;
+  } else {
+    body = `<div class="ig ig3">${cell("T", T(r0.t, 1))}${cell("Td", T(r0.td, 1))}${cell("Tw", T(r0.tw, 1))}</div>` +
+      `<div class="ig ig3">${cell("RH", fmtF(r0.rh) + "%")}${cell("ω µb/s", `${fmtF(r0.om)} ${rise(r0.om)}`)}${cell("Wind", wind(r0))}</div>`;
+  }
+  const chips = [];
+  if (r0.t != null) {
+    const warm = r0.t > 0, wb = r0.tw != null && r0.tw > 0;
+    chips.push(!warm ? ["cold", "Below 0 °C", ITIP.cold] : wb ? ["warm", "Above 0 °C, snow melts", ITIP.warm] : ["mixed", "Above 0 °C, wet bulb ≤ 0 °C", ITIP.mixed]);
+  }
+  if (info.lapse != null) {
+    const lr = info.lapse, cat = lr > 9.8 ? "absolutely unstable" : lr > 6.5 ? "conditionally unstable" : lr < 2 ? "very stable" : "stable";
+    chips.push([lr > 6.5 ? "warn" : "", `${lr.toFixed(1)} °C/km, ${cat}`, ITIP.lapse]);
+  }
+  chips.push(info.dgz === "inside" ? ["good", "Inside snow growth zone", ITIP.dgz]
+    : info.dgz === "none" ? ["", "No snow growth zone", ITIP.dgz]
+    : ["", `${Math.round(info.dgzFt / 100) * 100 > 0 ? (Math.round(info.dgzFt / 100) * 100).toLocaleString("en-US") : "<100"} ft ${info.dgz} snow growth zone`, ITIP.dgz]);
+  el.className = "inspector" + (cmp ? " cmp" : "") + " k-" + kind;
+  el.innerHTML = `<div class="ih"><span class="ik">${lead}</span><b>${Math.round(info.p)} hPa</b><span>${info.aglFt == null ? "" : Math.round(info.aglFt).toLocaleString("en-US") + " ft AGL"}</span><span class="ihint">${hint}</span></div>` +
+    body + `<div class="ichips">${chips.map(c => `<span class="ichip ${c[0]}" ${c[2]}>${c[1]}</span>`).join("")}</div>`;
+}
+
 /* ---- the winter diagnostics board under the Skew-T */
 function renderWDiag(i, prof) {
   const s = cur().series, w = wet(s, i), fz = freezingLevelAgl(prof);
@@ -382,14 +428,14 @@ function renderSounding() {
   const fzl = freezingLevelAgl(prof0);
   if (fzl != null) marks.push({ p: pAtZ(prof0, fzl), label: `0 °C  ${ftk(fzl)} ft`, color: cssVar("--freeze") });
   if (ser.wbz[i] != null && wet(ser, i)) marks.push({ p: pAtZ(prof0, ser.wbz[i]), label: `Wet-bulb 0 °C  ${ftk(ser.wbz[i])} ft`, color: cssVar("--tw") });
-  TIPS.length = 0;
+  TIPS.length = 0; registerInspectorTips();
   const sigs = winterSignals(ser, i, prof0);
   renderBanner(i, prof0); renderSignals(sigs); renderStrip(); renderWDiag(i, prof0); renderTList();
   $("hodopanel").hidden = !S.hodo; renderSide(i, prof0, ser);
-  drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1), marks });
+  drawSkewT($("skewt"), series, { mode: compare ? "compare" : "single", T: c => T(c, 1), marks, grid: S.grid, tint: S.tint, pin: S.pin, onPin: p => { S.pin = p; }, onLevel: renderInspector });
   $("skleg").innerHTML = compare
     ? series.map(s => `<span><i style="border-color:${s.color}"></i>${s.label}</span>`).join("") + `<span><i class="dash" style="border-color:var(--ink)"></i>Dew point</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone</span>`
-    : `<span><i style="border-color:var(--t)"></i>Temperature</span><span><i style="border-color:var(--td)"></i>Dew point</span><span><i class="dot" style="border-color:var(--tw)"></i>Wet bulb</span><span><span class="sw" style="background:var(--warm);opacity:.4"></span>Above 0 °C</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone (−12 to −18 °C)</span>`;
+    : `<span><i style="border-color:var(--t)"></i>Temperature</span><span><i style="border-color:var(--td)"></i>Dew point</span><span><i style="border-color:var(--tw)"></i>Wet bulb</span><span><span class="sw" style="background:var(--warm);opacity:.4"></span>Above 0 °C</span><span><span class="sw" style="background:var(--dgz);opacity:.4"></span>Snow growth zone (−12 to −18 °C)</span><span>ω: <span class="sw" style="background:var(--omega)"></span>rising <span class="sw" style="background:var(--sink)"></span>sinking</span>`;
   if (S.hodo) drawHodograph($("hodo"), series[0].prof, {});
   $("sharp").style.setProperty("--wsh", $("sharp").clientWidth >= 1100 ? document.querySelector(".skbox").offsetHeight + "px" : "auto");   // side columns match the Skew-T box
   renderDiag(i);
@@ -637,6 +683,10 @@ async function init() {
   $("csv").onclick = downloadCSV;
   applyTheme(getTheme());
   try { S.hodo = localStorage.getItem("hodo") === "1"; } catch (e) { /* storage unavailable */ }
+  try { S.grid = localStorage.getItem("grid") || "adi"; S.tint = localStorage.getItem("tint") !== "0"; } catch (e) { /* storage unavailable */ }
+  $("grid").value = S.grid; $("tintOpt").checked = S.tint;
+  $("grid").onchange = e => { S.grid = e.target.value; try { localStorage.setItem("grid", S.grid); } catch (err) { /* storage unavailable */ } renderAll(); };
+  $("tintOpt").onchange = e => { S.tint = e.target.checked; try { localStorage.setItem("tint", S.tint ? "1" : "0"); } catch (err) { /* storage unavailable */ } renderAll(); };
   $("hodoOpt").checked = S.hodo;
   $("hodoOpt").onchange = e => { S.hodo = e.target.checked; try { localStorage.setItem("hodo", S.hodo ? "1" : "0"); } catch (err) { /* storage unavailable */ } renderAll(); };
   wireTips();
