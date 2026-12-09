@@ -68,7 +68,7 @@ jobs:
       - name: Assemble site
         if: steps.build.outputs.built == 'true'
         run: |
-          cp index.html style.css app.js charts.js site/
+          cp index.html style.css app.js charts.js sharp.js site/
           touch site/.nojekyll
           du -sh site site/data
 

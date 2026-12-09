@@ -20,4 +20,5 @@ jobs:
       - name: JavaScript syntax
         run: |
           node --check charts.js
+          node --check sharp.js
           node --check app.js
